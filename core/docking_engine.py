@@ -30,10 +30,14 @@ from core.file_utils import (
     validate_pdbqt_charges,
 )
 from core.native_tools import (
+    coordipose_version,
+    find_coordipose_executable,
     find_obabel_executable as find_obabel_path,
     find_vina_executable,
     native_tool_env,
 )
+from core.converter_boron import validated_boron_graph
+from core.result_series import COORDIPOSE_MODELS, receptor_site_terms
 from core.rmsd import symmetry_corrected_rmsd
 
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform.startswith("win") else 0
@@ -78,6 +82,7 @@ EXTERNAL_SCORING_ARCHIVES = {}
 VINA_SCORING_NAMES = {
     "vina": ("Vina", "vina"),
     "vinardo": ("Vinardo", "vinardo"),
+    **{key: (label, key) for key, label in COORDIPOSE_MODELS.items()},
 }
 
 
@@ -141,15 +146,21 @@ def convert_with_obabel(input_path: Path, output_path: Path) -> Path:
         unique_pdb_atom_names,
     )
 
+    input_format, output_format = input_path.suffix[1:].lower(), output_path.suffix[1:].lower()
+    supported = {"pdbqt", "pdb", "mol2"}
+    input_text = input_path.read_text(encoding="utf-8") if input_format in supported else ""
+    expected = read_export_atoms(input_text, input_format) if input_format in supported and output_format in supported else None
+    if input_format == "pdbqt" and output_format in {"pdb", "mol2"}:
+        from core.converter_boron import export_mapped_boron
+        payload = export_mapped_boron(input_text, output_format)
+        if payload is not None:
+            validate_export_atoms(expected, payload, output_format)
+            atomic_export_bytes(output_path, payload.encode("utf-8"))
+            return output_path
     obabel = find_obabel_executable()
     if obabel is None:
         raise RuntimeError("OpenBabel não encontrado.")
-    input_format, output_format = input_path.suffix[1:].lower(), output_path.suffix[1:].lower()
-    supported = {"pdbqt", "pdb", "mol2"}
-    expected = (read_export_atoms(input_path.read_text(encoding="utf-8"), input_format)
-                if input_format in supported and output_format in supported else None)
-    macrocycle_pdb = (macrocycle_export_pdb(input_path.read_text(encoding="utf-8"))
-                     if input_format == "pdbqt" and output_format != "pdbqt" else None)
+    macrocycle_pdb = (macrocycle_export_pdb(input_text) if input_format == "pdbqt" and output_format != "pdbqt" else None)
     with tempfile.TemporaryDirectory(prefix="vinalab-obabel-") as directory:
         staging = Path(directory)
         source = staging / ("input.pdb" if macrocycle_pdb is not None else "input." + input_format)
@@ -224,6 +235,9 @@ class DockingWorker(QThread):
         self.failed_jobs = 0
         self.total_jobs = 0
         self.log_path: Path | None = None
+        self._coordipose_binary: Path | None = None
+        self._coordipose_version = ""
+        self._boron_ligands: dict[Path, bool] = {}
         self._scoring_archives = {
             item["key"]: item for item in discover_external_scoring_functions()
         }
@@ -266,7 +280,7 @@ class DockingWorker(QThread):
         """Run jobs with explicit terminal state and batch failure counts."""
         selected_scoring = self._selected_scoring_functions()
         vina_cli = self._vina_cli_path()
-        if Vina is None and vina_cli is None:
+        if Vina is None and vina_cli is None and not COORDIPOSE_MODELS.keys() & set(selected_scoring):
             self._report_error(
                 "O pacote Python vina não está instalado e nenhum fallback Vina CLI incluído foi encontrado."
             )
@@ -375,7 +389,24 @@ class DockingWorker(QThread):
             "vina_sf_name": vina_sf_name,
         }
         try:
-            if scoring_key in VINA_SCORING_NAMES:
+            if ligand_path not in self._boron_ligands:
+                self._boron_ligands[ligand_path] = validated_boron_graph(ligand_path) is not None
+            if self._boron_ligands[ligand_path] and scoring_key not in COORDIPOSE_MODELS:
+                raise ValueError("O tipo B requer CoordiPose. Selecione CoordiPose para este ligante.")
+            if scoring_key in COORDIPOSE_MODELS:
+                if self.flexible_receptor_path:
+                    raise ValueError("CoordiPose experimental requires a rigid receptor.")
+                if self._coordipose_binary is None:
+                    binary = find_coordipose_executable()
+                    if binary is None:
+                        raise RuntimeError("CoordiPose executable missing for this platform.")
+                    self._coordipose_version = coordipose_version(binary)
+                    self._coordipose_binary = binary
+                    self._log(f"CoordiPose: {self._coordipose_version}; {binary}")
+                rows = self._dock_single_ligand_cli(ligand_path, self._coordipose_binary)
+            elif scoring_key in VINA_SCORING_NAMES:
+                if Vina is None and vina_cli is None:
+                    raise RuntimeError("AutoDock Vina is unavailable.")
                 rows = (
                     self._dock_single_ligand(ligand_path)
                     if Vina is not None
@@ -383,12 +414,14 @@ class DockingWorker(QThread):
                 )
             else:
                 raise RuntimeError(
-                    f"VinaLab Light suporta apenas Vina e Vinardo; '{scoring_key}' foi ignorado."
+                    f"Função de pontuação indisponível: {scoring_key}"
                 )
             self._annotate_reference_rmsd(rows)
             for row in rows:
                 row["scoring_function"] = label
                 row["scoring_key"] = scoring_key
+                if scoring_key in COORDIPOSE_MODELS:
+                    row["scoring_version"] = self._coordipose_version
                 row["receptor_file"] = str(
                     self.rigid_receptor_path or self.receptor_path
                 )
@@ -892,10 +925,9 @@ class DockingWorker(QThread):
         if self.flexible_receptor_path:
             command.extend(["--flex", str(self.flexible_receptor_path)])
 
-        self._log(
-            f"Executando docking de {ligand_name} com fallback Vina CLI incluído."
-        )
+        self._log(f"Executando docking de {ligand_name} com {sf_name} ({vina_cli.name}).")
         self._log("Command: " + subprocess.list2cmdline(command))
+        site_records = []
         with subprocess.Popen(
             command,
             cwd=self.output_directory,
@@ -910,13 +942,22 @@ class DockingWorker(QThread):
         ) as process:
             for line in process.stdout:
                 self._log(line.rstrip())
+                if sf_name in COORDIPOSE_MODELS:
+                    # The first native diagnostic follows the unterminated grid banner.
+                    diagnostic = line.strip().removeprefix("Computing Vinardo grid ... ")
+                    if diagnostic.startswith(("CoordiPose site ", "CoordiPose receptor site counts:")):
+                        site_records.append(diagnostic)
             returncode = process.wait()
         if returncode != 0:
             raise RuntimeError(
-                f"Vina CLI incluído finalizou com código {returncode}."
+                f"{vina_cli.name} finalizou com código {returncode}."
             )
         clean_pdbqt_file(output_file)
-        return self.parse_output_pdbqt(output_file, ligand_name)
+        rows = self.parse_output_pdbqt(output_file, ligand_name)
+        if sf_name in COORDIPOSE_MODELS:
+            terms = receptor_site_terms(site_records)
+            return [dict(row, receptor_site_terms=terms) for row in rows]
+        return rows
 
     def _ligand_display_name(self, ligand_path: Path) -> str:
         """Return the original ligand name when a sanitized copy is being docked."""

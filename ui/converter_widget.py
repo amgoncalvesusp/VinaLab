@@ -31,7 +31,7 @@ class ConversionWorker(QThread):
 
     def __init__(
         self, input_paths: list[Path], output_target: Path, molecule_type: str,
-        backend: str = "auto",
+        backend: str = "auto", lang: str = "pt",
     ) -> None:
         """Initialize the worker with conversion paths and molecule type."""
         super().__init__()
@@ -39,6 +39,7 @@ class ConversionWorker(QThread):
         self.output_target = output_target
         self.molecule_type = molecule_type
         self.backend = backend
+        self.lang = lang
 
     def run(self) -> None:
         """Execute all requested conversions and emit a list of results."""
@@ -75,6 +76,12 @@ class ConversionWorker(QThread):
 
     def _convert_one(self, input_path: Path, output_path: Path) -> ConversionResult:
         """Convert one file to PDBQT using the selected molecule type."""
+        from core.protein_protonation import is_ph_prepared_pdb
+
+        if is_ph_prepared_pdb(input_path):
+            if self.molecule_type != "receptor" or self.backend != "auto":
+                return ConversionResult(False, output_path, "", I18n.get("conv_ph_required", self.lang))
+            return FileConverter.convert_pdb_to_pdbqt_receptor(input_path, output_path)
         detected = FileConverter._detect_format(input_path)
         if detected == "pdbqt":
             try:
@@ -188,7 +195,7 @@ class ConverterWidget(QWidget):
         )
         self.title_label.setText(I18n.get("converter_title", lang))
         self.subtitle_label.setText(I18n.get("converter_subtitle", lang))
-        self.note_label.setText(I18n.get("converter_pdbqt_note", lang))
+        self._refresh_input_note()
         self.input_label.setText(I18n.get("input_file", lang))
         self.output_label.setText(
             I18n.get(
@@ -245,7 +252,7 @@ class ConverterWidget(QWidget):
         for control in (self.input_button, self.output_button, self.type_combo, self.backend_combo):
             control.setEnabled(False)
         self.worker = ConversionWorker(self.input_paths, output_target, molecule_type,
-                                       self.backend_combo.currentData())
+                                       self.backend_combo.currentData(), self.lang)
         self.worker.log_signal.connect(self.log_console.append)
         self.worker.finished_signal.connect(self._conversion_finished)
         self.worker.start()
@@ -313,6 +320,7 @@ class ConverterWidget(QWidget):
         if file_names:
             self.input_paths = [Path(file_name) for file_name in file_names]
             self.input_edit.setText(self._input_display_text())
+            self._refresh_input_note()
             self._suggest_output()
             self.last_results = []
             self.use_button.hide()
@@ -321,6 +329,29 @@ class ConverterWidget(QWidget):
                 for path in self.input_paths
             )
             self.log_console.append(f"Formato(s) detectado(s): {detected}")
+
+    def select_prepared_receptor(self, path: Path) -> bool:
+        """Prefill a prepared receptor and invalidate any previous conversion result."""
+        if self.worker is not None:
+            return False
+        self.input_paths = [path]
+        self.input_edit.setText(self._input_display_text())
+        if self._refresh_input_note():
+            self.backend_combo.setCurrentIndex(self.backend_combo.findData("auto"))
+        self.type_combo.setCurrentIndex(1)
+        self._suggest_output()
+        self.last_results = []
+        self.result_label.clear()
+        self.use_button.hide()
+        return True
+
+    def _refresh_input_note(self) -> bool:
+        from core.protein_protonation import is_ph_prepared_pdb
+
+        marked = any(is_ph_prepared_pdb(path) for path in self.input_paths)
+        key = "conv_ph_required" if marked else "converter_pdbqt_note"
+        self.note_label.setText(I18n.get(key, self.lang))
+        return marked
 
     def _pick_output(self) -> None:
         """Pick an output PDBQT file or output folder."""
@@ -355,12 +386,17 @@ class ConverterWidget(QWidget):
 
     def _conversion_finished(self, results: list[ConversionResult]) -> None:
         """Handle conversion completion in the GUI thread."""
+        worker = self.worker
+        if worker is not None:
+            worker.wait()
+            worker.deleteLater()
+            self.worker = None
         self.convert_button.setEnabled(True)
         for control in (self.input_button, self.output_button, self.type_combo, self.backend_combo):
             control.setEnabled(True)
         self.last_results = list(results)
-        self.last_output_target = self.worker.output_target if self.worker else self._current_output_target()
-        self.last_molecule_type = self.worker.molecule_type if self.worker else self._current_molecule_type()
+        self.last_output_target = worker.output_target if worker else self._current_output_target()
+        self.last_molecule_type = worker.molecule_type if worker else self._current_molecule_type()
         ok_results = [result for result in results if result.success]
         failed_results = [result for result in results if not result.success]
         if failed_results:

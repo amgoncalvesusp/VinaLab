@@ -2,10 +2,12 @@
 """Unit tests for release artifact packaging helpers."""
 
 from pathlib import Path
+import tarfile
 import tempfile
 import unittest
+import zipfile
 
-from scripts.package_release import prepare_linux_deb_tree
+from scripts.package_release import package_unix, package_windows, prepare_linux_deb_tree
 
 
 class PackageReleaseTests(unittest.TestCase):
@@ -49,6 +51,7 @@ class PackageReleaseTests(unittest.TestCase):
             )
             control = package_root / "DEBIAN" / "control"
 
+            self.assertEqual((package_root / "usr/share/doc/vinalab/copyright").read_bytes(), Path("LICENSE").read_bytes())
             self.assertTrue(installed_app.exists())
             self.assertTrue(launcher.exists())
             self.assertTrue(desktop_entry.exists())
@@ -83,6 +86,51 @@ class PackageReleaseTests(unittest.TestCase):
 
             installed_gnina = package_root / "opt" / "vinalab" / "tools" / "gnina"
             self.assertFalse(installed_gnina.exists())
+
+    def test_linux_packages_keep_the_protonation_file_layout(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            executable = root / "VinaLab"
+            executable.touch()
+            helper = self._make_protonation_tree(root, "vinagui-protonation")
+            archive = package_unix("1.1.2", root, root, "linux")
+            with tarfile.open(archive) as bundle:
+                self.assertEqual(bundle.extractfile("LICENSE").read(), Path("LICENSE").read_bytes())
+                self.assertEqual(
+                    bundle.getmember("tools/protonation/vinagui-protonation").mode,
+                    0o755,
+                )
+                self.assertIn("tools/protonation/_internal/propka/__init__.py", bundle.getnames())
+
+            package_root = root / "pkg"
+            prepare_linux_deb_tree("1.1.2", executable, package_root)
+            installed = package_root / "opt" / "vinalab" / "tools" / "protonation"
+            self.assertEqual((installed / helper.name).read_bytes(), b"helper")
+            self.assertEqual((installed / "LICENSE.txt").read_bytes(), b"licenses")
+            self.assertTrue((installed / "_internal" / "propka" / "__init__.py").is_file())
+
+    def test_windows_archives_keep_the_protonation_file_layout(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            (root / "VinaLab.exe").touch()
+            self._make_protonation_tree(root, "vinagui-protonation.exe")
+            for artifact in package_windows("1.1.2", root, root):
+                with zipfile.ZipFile(artifact) as bundle:
+                    self.assertEqual(bundle.read("LICENSE"), Path("LICENSE").read_bytes())
+                    self.assertEqual(bundle.read("tools/protonation/vinagui-protonation.exe"), b"helper")
+                    self.assertEqual(bundle.read("tools/protonation/LICENSE.txt"), b"licenses")
+                    self.assertIn("tools/protonation/_internal/propka/__init__.py", bundle.namelist())
+
+    @staticmethod
+    def _make_protonation_tree(dist_dir: Path, filename: str) -> Path:
+        directory = dist_dir / "tools" / "protonation"
+        package = directory / "_internal" / "propka"
+        package.mkdir(parents=True)
+        (package / "__init__.py").touch()
+        (directory / "LICENSE.txt").write_bytes(b"licenses")
+        helper = directory / filename
+        helper.write_bytes(b"helper")
+        return helper
 
 
 if __name__ == "__main__":

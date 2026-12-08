@@ -180,7 +180,16 @@ if sys.platform.startswith("linux") and _vina_cli is None:
 if _vina_cli is not None:
     binaries.append((_vina_cli, "tools/vina"))
 
-print("VinaLab Light build: shipping Vina/Vinardo only.")
+if sys.platform.startswith(("win", "linux")):
+    coordipose_platform = "windows" if sys.platform.startswith("win") else "linux"
+    coordipose_dir = Path("tools") / "coordipose" / coordipose_platform
+    coordipose_name = "coordipose.exe" if coordipose_platform == "windows" else "coordipose"
+    if not (coordipose_dir / coordipose_name).is_file():
+        raise SystemExit(f"Build CoordiPose for {coordipose_platform} before freezing VinaLab: {coordipose_dir}")
+    for entry in sorted(coordipose_dir.iterdir()):
+        if entry.is_file():
+            target = binaries if entry.name == coordipose_name or entry.suffix.lower() == ".dll" else datas
+            target.append((str(entry), coordipose_dir.as_posix()))
 
 # openbabel-wheel keeps its private shared libraries in a sibling
 # "openbabel_wheel.libs" directory (the delvewheel layout) that collect_all does

@@ -1,0 +1,43 @@
+{
+  "inputs": {
+    "ligand.sdf": "0129ad64b8d960f6fd4f817b8f543db3bb67c093e08357ec8d1ca37540cd0638",
+    "ligand.pdbqt": "881a4e5310b9e34deeea74d5fdd268b400b92e1a668f528b8abc1a8288a34b6b",
+    "receptor.pdbqt": "79a385cf0366e5d3ad70fd004e11526c18c221d772bbe6687585239c96a69adf"
+  },
+  "code": {
+    "geometry.py": "54c63420b937731c9a6bc0233bf12eb08677975e38bd7d5e58d463d7072e679b",
+    "optimize.py": "23358671bb9a18bd28523c0c05b15c9c415d2df0f60f17e10d6073e411c007ad",
+    "policy.py": "32dcd1f00cfeb5537afd13e910597f3816f099cda0be01e5c2d3536e03b8c85d",
+    "labels.py": "b77a0c158935f12fc78d9904f3113210d574ef0ca8d27f09f7ba4ad034e32a80",
+    "search_co100.py": "e6f77755dd499912ec1486e9cae73c0ca230e4f070f75febfdce54af11bb69fa"
+  },
+  "packages": {
+    "python": "3.10.16",
+    "numpy": "1.26.4",
+    "rdkit": "2026.03.1",
+    "scipy": "1.15.3"
+  },
+  "platform": "Windows-10-10.0.26300-SP0",
+  "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+  "thread_environment": {
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1",
+    "BLIS_NUM_THREADS": "1"
+  },
+  "physical_limits": {
+    "max_overlap_A": 0.55,
+    "min_Co_A": 1.75,
+    "max_strain_kcal": 20.0,
+    "max_heavy_bond_delta_A": 0.12,
+    "min_bite_deg": 65.0,
+    "max_bite_deg": 95.0,
+    "min_Co_O_A": 1.85,
+    "max_Co_O_A": 2.5,
+    "min_Co_O_C_deg": 90.0,
+    "max_Co_O_C_deg": 150.0,
+    "min_occupied_site_angle_deg": 58.0
+  },
+  "cap": 9,
+  "evaluator_case_sha256": "52a0d58b5022d72642014a76a2e2f109d8343096bdbbbe7d2da109aa44d61bf5"
+}

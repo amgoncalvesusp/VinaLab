@@ -1,0 +1,4 @@
+ROOT
+HETATM    1    O UNL A   1       0.000   0.000   2.050  1.00  0.00     0.000 OA
+ENDROOT
+TORSDOF 0

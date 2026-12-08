@@ -1,0 +1,80 @@
+{
+  "test": "GOLD 2024.3 Windows docking of the supplied example plus fixed-coordinate native D2 rescoring on Windows and Ubuntu 24.04 x86-64",
+  "gold_exit": 0,
+  "gold_binary_sha256": "54b7932fc1ecde4a8f7a6d6cd4e14fecb24ebf9de60d4bdff527bbe32b14b9cf",
+  "gold_configuration": "example_9H1D/gold.conf",
+  "example_input_sha256": {
+    "gold.conf": "6ec8b7fb681b46f974d75aa24419849a7aca2bb37b21ebcfcff9d025d91d3504",
+    "ligand.mol2": "50d94b9db961ce7569126c26aad5b063017705c41e2666cbed2f4c6ccf05cde4",
+    "protein.pdb": "cf2d0982cdc57020ee7a071db70da3bd9e710abef9c3a1a08892301ffbc43996",
+    "receptor.pdbqt": "194a4e33bdbd3ebf0af2b1d9eaeef87f9d6350b5dbb487dc333586756279e0a0"
+  },
+  "receptor_heavy_atoms_matching_exactly": 1507,
+  "warning": "GOLD reported a nonplanar amide nitrogen in the input ligand; run completed.",
+  "bridge_sha256": "3057548624c63bdd97711ddd89599c9929ce34c2f0fe382e993c338490a57f4c",
+  "native_runs": {
+    "Windows": {
+      "engine": "CoordiPose 0.1.1-d2 (AutoDock Vina v1.2.7)",
+      "engine_sha256": "f4f2eaee6f29e35c0a81a70d4c9894c87fd48f8dc1f26de754ba6cf577900973",
+      "obabel": "Open Babel 3.1.0 -- Nov 30 2023 -- 20:56:55",
+      "receptor_sha256": "194a4e33bdbd3ebf0af2b1d9eaeef87f9d6350b5dbb487dc333586756279e0a0",
+      "solution_sha256": {
+        "gold_soln_ligand_m1_1.mol2": "2916be2ace7ff7b2bf254053dda65a43572b9f1cc7776d1a677b21a5ef38be9e",
+        "gold_soln_ligand_m1_2.mol2": "7496e96043c3bcbb91ed292dbd9602d3e65edc3f785147cecced89038a6e23c3",
+        "gold_soln_ligand_m1_3.mol2": "719a36702922c68be80dfdd8351bb7aea0dceb5079d9c9bb7306d6163a829c0f"
+      },
+      "mode": "coordipose",
+      "center": [
+        -15.737,
+        -4.404,
+        19.717
+      ],
+      "size": 34.0,
+      "n_solutions": 3
+    },
+    "Ubuntu 24.04 WSL": {
+      "engine": "CoordiPose 0.1.1-d2 (AutoDock Vina v1.2.7)",
+      "engine_sha256": "8549e7dced527db633724ff900bf03788c0189745c99aad00aa99e06d769a4f0",
+      "obabel": "Open Babel 3.1.0 -- Feb 17 2026 -- 06:47:47",
+      "receptor_sha256": "194a4e33bdbd3ebf0af2b1d9eaeef87f9d6350b5dbb487dc333586756279e0a0",
+      "solution_sha256": {
+        "gold_soln_ligand_m1_1.mol2": "2916be2ace7ff7b2bf254053dda65a43572b9f1cc7776d1a677b21a5ef38be9e",
+        "gold_soln_ligand_m1_2.mol2": "7496e96043c3bcbb91ed292dbd9602d3e65edc3f785147cecced89038a6e23c3",
+        "gold_soln_ligand_m1_3.mol2": "719a36702922c68be80dfdd8351bb7aea0dceb5079d9c9bb7306d6163a829c0f"
+      },
+      "mode": "coordipose",
+      "center": [
+        -15.737,
+        -4.404,
+        19.717
+      ],
+      "size": 34.0,
+      "n_solutions": 3
+    }
+  },
+  "comparison": "Identical order and scores at the 0.001 model-unit precision printed by the native executables; coordinates validated at conversion.",
+  "measured_ranking": [
+    {
+      "rank": "1",
+      "gold_solution": "gold_soln_ligand_m1_2.mol2",
+      "model": "2",
+      "coordipose_d2_model_units": "-2.866",
+      "gold_goldscore_fitness": "80.1785"
+    },
+    {
+      "rank": "2",
+      "gold_solution": "gold_soln_ligand_m1_1.mol2",
+      "model": "1",
+      "coordipose_d2_model_units": "-2.339",
+      "gold_goldscore_fitness": "80.8516"
+    },
+    {
+      "rank": "3",
+      "gold_solution": "gold_soln_ligand_m1_3.mol2",
+      "model": "3",
+      "coordipose_d2_model_units": "-0.293",
+      "gold_goldscore_fitness": "68.1513"
+    }
+  ],
+  "ranking_csv_sha256": "db0074f7f6ee906e2d0403109faaba1dfb1cecdf74faeea2fbcb8c2109d5d215"
+}

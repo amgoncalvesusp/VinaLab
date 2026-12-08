@@ -20,7 +20,7 @@ on:
         default: "35780146583"
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -49,9 +49,11 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.10"
+          python-version: "3.11"
           cache: "pip"
-          cache-dependency-path: requirements-build.txt
+          cache-dependency-path: |
+            requirements-build.txt
+            requirements-protonation.txt
 
       - name: Check release metadata
         run: python scripts/check_release_consistency.py
@@ -62,6 +64,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             autodock-vina \
+            cmake \
+            libboost-filesystem-dev \
+            libboost-program-options-dev \
+            libboost-serialization-dev \
+            libboost-thread-dev \
             desktop-file-utils \
             libegl1 \
             libgbm1 \
@@ -83,6 +90,24 @@ jobs:
             openbabel \
             patchelf
 
+      - name: Build and verify CoordiPose on Ubuntu 22.04
+        if: runner.os == 'Linux'
+        run: |
+          cmake -S coordipose/native -B build/coordipose -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/coordipose --parallel 2
+          ctest --test-dir build/coordipose --output-on-failure
+          cmake --install build/coordipose --prefix "$PWD/build/coordipose-install"
+          build/coordipose-install/coordipose --version | grep -F CoordiPose
+          # Package the release binary authenticated by artifact_provenance.json.
+          tools/coordipose/linux/coordipose --version | grep -F CoordiPose
+
+      - name: Verify bundled Windows CoordiPose
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $versionOutput = & tools/coordipose/windows/coordipose.exe --version
+          if ($LASTEXITCODE -ne 0 -or "$versionOutput" -notmatch 'CoordiPose') { throw 'CoordiPose startup failed' }
+
       - name: Install Python build dependencies
         run: |
           python -m pip install --upgrade pip setuptools wheel
@@ -97,7 +122,24 @@ jobs:
           python -m pip_audit
 
       - name: Run tests
-        run: python -m pytest tests -q --tb=short
+        run: python -m pytest tests coordipose/standalone coordipose/gold -q --tb=short
+
+      - name: Build the pH protonation companion
+        shell: pwsh
+        run: |
+          python -m venv .venv_protonation
+          if ($LASTEXITCODE -ne 0) { throw 'Could not create protonation build environment' }
+          if ($IsWindows) {
+            $helperPython = '.venv_protonation/Scripts/python.exe'
+          } else {
+            $helperPython = '.venv_protonation/bin/python'
+          }
+          & $helperPython -m pip install -r requirements-protonation.txt pyinstaller pip-audit
+          if ($LASTEXITCODE -ne 0) { throw 'Could not install protonation build dependencies' }
+          & $helperPython -m pip_audit -r requirements-protonation.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Protonation dependency audit failed' }
+          & $helperPython -m PyInstaller --noconfirm --clean --distpath dist/tools packaging/pyinstaller/Protonation.spec
+          if ($LASTEXITCODE -ne 0) { throw 'Protonation companion build failed' }
 
       - name: Build executable
         run: python -m PyInstaller --noconfirm --clean VinaGUI.spec
@@ -109,12 +151,15 @@ jobs:
           $process = Start-Process -FilePath dist/VinaLab.exe -ArgumentList '--smoke-test', 'build-smoke' -WindowStyle Hidden -Wait -PassThru
           Get-Content build-smoke/smoke.json
           if ($process.ExitCode -ne 0) { throw 'Frozen runtime smoke failed' }
+          $smoke = Get-Content build-smoke/smoke.json -Raw | ConvertFrom-Json
+          if ($smoke.protonation.pdbqt.Count -ne 2) { throw 'Protonation PDBQT smoke was not run' }
 
       - name: Smoke test frozen Linux runtime
         if: runner.os == 'Linux'
         run: |
           dist/VinaLab --smoke-test build-smoke || { cat build-smoke/smoke.json; exit 1; }
           cat build-smoke/smoke.json
+          python -c 'import json; assert len(json.load(open("build-smoke/smoke.json"))["protonation"]["pdbqt"]) == 2'
 
       - name: Upload frozen smoke evidence
         uses: actions/upload-artifact@v4
@@ -151,7 +196,7 @@ jobs:
           $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $portable))
           try {
             $names = $zip.Entries | ForEach-Object { $_.FullName }
-            foreach ($required in @("VinaLab.exe", "VERSION", "README.md", "RELEASE_NOTES_$version.md")) {
+            foreach ($required in @("VinaLab.exe", "VERSION", "README.md", "RELEASE_NOTES_$version.md", "tools/protonation/vinagui-protonation.exe", "tools/protonation/_internal/propka/__init__.py", "tools/protonation/_internal/propka-3.5.1.dist-info/LICENSE")) {
               if ($names -notcontains $required) { throw "Portable archive missing $required" }
             }
           } finally {
@@ -169,11 +214,17 @@ jobs:
           test -f "$deb"
           test -f "$tarball"
           dpkg-deb --info "$deb"
-          dpkg-deb --contents "$deb" | grep -E '/opt/vinalab/VinaLab$'
-          dpkg-deb --contents "$deb" | grep -E '/usr/bin/vinalab$'
-          dpkg-deb --contents "$deb" | grep -E '/usr/share/applications/vinalab.desktop$'
-          dpkg-deb --contents "$deb" | grep -E '/usr/share/icons/hicolor/256x256/apps/vinalab.png$'
-          tar -tzf "$tarball" | grep -E '^VinaLab$'
+          dpkg-deb --contents "$deb" > "$RUNNER_TEMP/deb-entries.txt"
+          grep -E '/opt/vinalab/VinaLab$' "$RUNNER_TEMP/deb-entries.txt"
+          grep -E '/usr/bin/vinalab$' "$RUNNER_TEMP/deb-entries.txt"
+          grep -E '/usr/share/applications/vinalab.desktop$' "$RUNNER_TEMP/deb-entries.txt"
+          grep -E '/usr/share/icons/hicolor/256x256/apps/vinalab.png$' "$RUNNER_TEMP/deb-entries.txt"
+          tar -tzf "$tarball" > "$RUNNER_TEMP/tar-entries.txt"
+          grep -Fx 'VinaLab' "$RUNNER_TEMP/tar-entries.txt"
+          for required in vinagui-protonation _internal/propka/__init__.py _internal/propka-3.5.1.dist-info/LICENSE; do
+            grep -F "/opt/vinalab/tools/protonation/$required" "$RUNNER_TEMP/deb-entries.txt"
+            grep -Fx "tools/protonation/$required" "$RUNNER_TEMP/tar-entries.txt"
+          done
           desktop-file-validate packaging/linux/vinalab.desktop
 
       - name: Upload artifact
@@ -293,8 +344,8 @@ jobs:
           PY
           gh release edit v1.1.1 --repo "$GITHUB_REPOSITORY" --notes-file release-notes.md
 
-  release:
-    name: Publish GitHub Release
+  validate_downloads:
+    name: Verify downloadable release candidates
     needs: build
     runs-on: ubuntu-22.04
     if: startsWith(github.ref, 'refs/tags/')
@@ -308,12 +359,10 @@ jobs:
           path: release-assets
           pattern: vinalab-*
 
-      - name: Publish release
-        uses: softprops/action-gh-release@v2
-        with:
-          body_path: RELEASE_NOTES_1.1.2.md
-          name: VinaLab Light ${{ github.ref_name }}
-          files: release-assets/**/*
-          overwrite_files: true
-          fail_on_unmatched_files: true
-          make_latest: true
+      - name: Verify platform manifests
+        run: |
+          set -euo pipefail
+          test -s RELEASE_NOTES_1.2.0.md
+          (cd release-assets/vinalab-windows-x64 && sha256sum -c SHA256SUMS-windows.txt)
+          (cd release-assets/vinalab-ubuntu-x64 && sha256sum -c SHA256SUMS-linux.txt)
+          echo 'Both platform manifests verified. Publication is a separate step using installation-tested assets.' >> "$GITHUB_STEP_SUMMARY"

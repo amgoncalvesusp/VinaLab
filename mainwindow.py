@@ -323,10 +323,9 @@ class MainWindow(QMainWindow):
         if Path(filepath).suffix.lower() == ".pdbqt":
             self._use_converted_file(filepath, "receptor")
             return
-        self.converter_tab.input_paths = [Path(filepath)]
-        self.converter_tab.input_edit.setText(str(Path(filepath)))
-        self.converter_tab.type_combo.setCurrentIndex(1)
-        self.converter_tab._suggest_output()
+        if not self.converter_tab.select_prepared_receptor(Path(filepath)):
+            self.statusBar().showMessage(I18n.get("mw_converter_busy", self.lang), 5000)
+            return
         self.tabs.setCurrentWidget(self.converter_tab)
         self.statusBar().showMessage(
             I18n.get("mw_pdb_ready", self.lang).format(name=Path(filepath).name), 5000
@@ -355,6 +354,11 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event: QCloseEvent) -> None:
         """Ask the user to confirm before closing the application."""
+        protonation = self.prepare_protein_tab._protonation_worker
+        if protonation is not None and protonation.isRunning():
+            QMessageBox.warning(self, "VinaLab Light", I18n.get("pp_ph_exit_busy", self.lang))
+            event.ignore()
+            return
         workers = (self.converter_tab.worker, self.prepare_protein_tab._conversion_worker,
                    self.docking_tab.worker)
         if any(worker is not None and worker.isRunning() for worker in workers):

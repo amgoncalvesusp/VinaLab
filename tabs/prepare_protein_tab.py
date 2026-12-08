@@ -1,15 +1,17 @@
 # -*- coding: utf-8 -*-
-"""Protein preparation tab: load PDB, strip ligands, select chain, optional H addition stub."""
+"""Protein preparation tab with optional pH-dependent protonation."""
 
 from __future__ import annotations
 
 from pathlib import Path
 import tempfile
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QLocale, Qt, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QTextCursor
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QDoubleSpinBox,
     QFileDialog,
     QGroupBox,
     QHBoxLayout,
@@ -26,10 +28,11 @@ from core.file_utils import hetatm_residue_counts, hetatm_residue_lines
 from core.i18n import I18n
 from core.scrolling import ScrollManager
 from ui.converter_widget import ConversionWorker
+from ui.protonation_worker import ProtonationWorker
 
 
 class PrepareProteinTab(QWidget):
-    """Tab for basic protein preparation operations (UI-only stubs for protonation)."""
+    """Prepare and review a receptor structure before docking conversion."""
 
     receptor_prepared = Signal(str)
     reference_selected = Signal(str)
@@ -69,8 +72,26 @@ class PrepareProteinTab(QWidget):
 
         self.proton_group = QGroupBox()
         self.proton_checkbox = QCheckBox()
+        self.experimental_proton_checkbox = QCheckBox()
+        self.ph_label = QLabel()
+        self.ph_input = QDoubleSpinBox()
+        self.ph_input.setRange(0.0, 14.0)
+        self.ph_input.setDecimals(2)
+        self.ph_input.setSingleStep(0.1)
+        self.ph_input.setValue(7.0)
+        self.ph_label.setBuddy(self.ph_input)
         self.proton_note = QLabel()
         self.proton_note.setWordWrap(True)
+        self.proton_status = QLabel()
+        self.proton_status.setTextFormat(Qt.TextFormat.PlainText)
+        self.proton_status.setWordWrap(True)
+        self.cancel_proton_button = QPushButton()
+        self.open_proton_report_button = QPushButton()
+        self.convert_proton_button = QPushButton()
+        self._protonation_worker: ProtonationWorker | None = None
+        self._proton_status_key = ""
+        self._protonated_path: Path | None = None
+        self._proton_report_path: Path | None = None
 
         self.output_label = QLabel()
         self.output_edit = QLineEdit()
@@ -116,14 +137,16 @@ class PrepareProteinTab(QWidget):
         self.reference_button.setText("Usar como referência" if is_pt else "Use as reference")
         self.pdbqt_checkbox.setText("Salvar diretamente em PDBQT (Meeko)" if is_pt else "Save directly as PDBQT (Meeko)")
         self.proton_group.setTitle("Protonação" if is_pt else "Protonation")
-        self.proton_checkbox.setText(
-            "Adicionar hidrogênios" if is_pt else "Add hydrogens"
-        )
-        self.proton_note.setText(
-            "Nota: ferramentas externas (H++ ou Reduce) podem ser necessárias para protonação completa."
-            if is_pt
-            else "Note: external tools (H++ or Reduce) may be needed for full protonation."
-        )
+        self.proton_checkbox.setText(I18n.get("pp_add_h_legacy", lang))
+        self.experimental_proton_checkbox.setText(I18n.get("pp_ph_experimental", lang))
+        self.ph_label.setText("pH")
+        self.ph_input.setAccessibleName("pH")
+        self.ph_input.setLocale(QLocale("pt_BR" if is_pt else "en_US"))
+        self.proton_status.setText(I18n.get(self._proton_status_key, lang))
+        self.cancel_proton_button.setText(I18n.get("pp_ph_cancel", lang))
+        self.open_proton_report_button.setText(I18n.get("pp_ph_open_report", lang))
+        self.convert_proton_button.setText(I18n.get("pp_ph_convert", lang))
+        self._update_proton_controls()
         self.output_label.setText("Arquivo de saída:" if is_pt else "Output file:")
         self.output_button.setText("Procurar..." if is_pt else "Browse...")
         self.run_button.setText("Preparar e salvar" if is_pt else "Prepare and save")
@@ -167,6 +190,12 @@ class PrepareProteinTab(QWidget):
 
         proton_layout = QVBoxLayout(self.proton_group)
         proton_layout.addWidget(self.proton_checkbox)
+        proton_layout.addWidget(self.experimental_proton_checkbox)
+        ph_row = QHBoxLayout()
+        ph_row.addWidget(self.ph_label)
+        ph_row.addWidget(self.ph_input)
+        ph_row.addStretch()
+        proton_layout.addLayout(ph_row)
         proton_layout.addWidget(self.proton_note)
         layout.addWidget(self.proton_group)
 
@@ -177,7 +206,15 @@ class PrepareProteinTab(QWidget):
         layout.addLayout(output_row)
         layout.addWidget(self.pdbqt_checkbox)
 
-        layout.addWidget(self.run_button)
+        run_row = QHBoxLayout()
+        run_row.addWidget(self.run_button)
+        run_row.addWidget(self.cancel_proton_button)
+        layout.addLayout(run_row)
+        layout.addWidget(self.proton_status)
+        review_row = QHBoxLayout()
+        review_row.addWidget(self.open_proton_report_button)
+        review_row.addWidget(self.convert_proton_button)
+        layout.addLayout(review_row)
         layout.addWidget(self.log_console)
         layout.addStretch()
 
@@ -190,10 +227,20 @@ class PrepareProteinTab(QWidget):
         self.run_button.clicked.connect(self._run_preparation)
         self.extract_button.clicked.connect(self._extract_ligand)
         self.pdbqt_checkbox.toggled.connect(self._update_output_format)
+        self.experimental_proton_checkbox.toggled.connect(self._experimental_proton_changed)
+        self.ph_input.valueChanged.connect(self._invalidate_proton_result)
+        self.chain_combo.currentIndexChanged.connect(self._invalidate_proton_result)
+        self.strip_checkbox.toggled.connect(self._invalidate_proton_result)
+        self.keep_residues_edit.textChanged.connect(self._invalidate_proton_result)
+        self.output_edit.textChanged.connect(self._invalidate_proton_result)
+        self.cancel_proton_button.clicked.connect(self._cancel_protonation)
+        self.open_proton_report_button.clicked.connect(self._open_proton_report)
+        self.convert_proton_button.clicked.connect(self._use_protonated_receptor)
 
     def _update_output_format(self) -> None:
         if self.output_edit.text():
-            suffix = ".pdbqt" if self.pdbqt_checkbox.isChecked() else ".pdb"
+            direct_pdbqt = self.pdbqt_checkbox.isChecked() and not self.experimental_proton_checkbox.isChecked()
+            suffix = ".pdbqt" if direct_pdbqt else ".pdb"
             self.output_edit.setText(str(Path(self.output_edit.text()).with_suffix(suffix)))
 
     def _pick_input(self) -> None:
@@ -206,6 +253,7 @@ class PrepareProteinTab(QWidget):
         )
         if not file_name:
             return
+        self._clear_proton_result()
         self.input_path = Path(file_name)
         self.input_edit.setText(str(self.input_path))
         self._populate_chains()
@@ -214,11 +262,12 @@ class PrepareProteinTab(QWidget):
 
     def _pick_output(self) -> None:
         """Pick the prepared-PDB output path."""
+        direct_pdbqt = self.pdbqt_checkbox.isEnabled() and self.pdbqt_checkbox.isChecked()
         file_name, _ = QFileDialog.getSaveFileName(
             self,
             "Salvar PDB preparado" if self.lang == "pt" else "Save prepared PDB",
             "",
-            "PDBQT (*.pdbqt)" if self.pdbqt_checkbox.isChecked() else "PDB (*.pdb)",
+            "PDBQT (*.pdbqt)" if direct_pdbqt else "PDB (*.pdb)",
         )
         if file_name:
             self.output_edit.setText(str(Path(file_name)))
@@ -334,8 +383,120 @@ class PrepareProteinTab(QWidget):
         if self.extracted_ligand is not None:
             self.reference_selected.emit(str(self.extracted_ligand))
 
+    def _experimental_proton_changed(self) -> None:
+        self._invalidate_proton_result()
+        self._update_output_format()
+        self._update_proton_controls()
+
+    def _update_proton_controls(self) -> None:
+        experimental = self.experimental_proton_checkbox.isChecked()
+        busy = self._protonation_worker is not None
+        self.ph_input.setEnabled(experimental and not busy)
+        self.ph_label.setEnabled(experimental and not busy)
+        self.proton_checkbox.setEnabled(not experimental and not busy)
+        self.pdbqt_checkbox.setEnabled(not experimental and not busy)
+        self.proton_note.setText(I18n.get("pp_ph_note" if experimental else "pp_h_note", self.lang))
+        self.cancel_proton_button.setVisible(busy)
+        self.cancel_proton_button.setEnabled(busy and self._proton_status_key == "pp_ph_running")
+        ready = self._protonated_path is not None and not busy
+        for control in (self.open_proton_report_button, self.convert_proton_button):
+            control.setVisible(ready)
+            control.setEnabled(ready)
+
+    def _set_proton_busy(self, busy: bool) -> None:
+        for control in (self.run_button, self.load_button, self.output_button, self.strip_group,
+                        self.chain_group, self.ligand_group, self.experimental_proton_checkbox):
+            control.setEnabled(not busy)
+        self._update_proton_controls()
+
+    def _set_proton_status(self, key: str) -> None:
+        self._proton_status_key = key
+        self.proton_status.setText(I18n.get(key, self.lang))
+
+    def _clear_proton_result(self) -> None:
+        self._protonated_path = None
+        self._proton_report_path = None
+        self._set_proton_status("")
+        self._update_proton_controls()
+
+    def _invalidate_proton_result(self) -> None:
+        if self._protonated_path is not None:
+            self._clear_proton_result()
+
+    def _run_protonation(self, output_path: Path) -> None:
+        self._update_output_format()
+        worker = ProtonationWorker(
+            self.input_path, output_path.with_suffix(".pdb"), ph=self.ph_input.value(),
+            chain=self._selected_chain(), strip_hetero=self.strip_checkbox.isChecked(),
+            keep_residues=self._keep_residues(),
+        )
+        self._protonation_worker = worker
+        self._set_proton_status("pp_ph_running")
+        self._set_proton_busy(True)
+        worker.finished.connect(self._protonation_finished)
+        worker.start()
+
+    def _cancel_protonation(self) -> None:
+        if self._protonation_worker is not None:
+            self._protonation_worker.requestInterruption()
+            self._set_proton_status("pp_ph_cancelling")
+            self._update_proton_controls()
+
+    def _protonation_finished(self) -> None:
+        worker = self._protonation_worker
+        if worker is None:
+            return
+        self._protonation_worker = None
+        worker.deleteLater()
+        result = worker.result
+        if result is not None:
+            self._protonated_path = result.output_path
+            self._proton_report_path = result.report_path
+            self._set_proton_status("pp_ph_ready")
+            self._append_proton_log(I18n.get("pp_ph_result", self.lang).format(
+                pdb=result.output_path, report=result.report_path,
+            ))
+            warnings = result.warnings
+            if self.lang == "pt":
+                warnings = getattr(result, "report", {}).get("warnings_pt", warnings)
+            for warning in warnings:
+                self._append_proton_log(warning)
+        elif worker.cancelled:
+            self._set_proton_status("pp_ph_cancelled")
+        else:
+            self._set_proton_status("pp_ph_failed")
+            self._append_proton_log(worker.error)
+        self._set_proton_busy(False)
+
+    def _append_proton_log(self, message: str) -> None:
+        self.log_console.moveCursor(QTextCursor.MoveOperation.End)
+        prefix = "\n" if not self.log_console.document().isEmpty() else ""
+        self.log_console.insertPlainText(prefix + message)
+
+    def _open_proton_report(self) -> None:
+        report = self._proton_report_path
+        if report is not None and not QDesktopServices.openUrl(QUrl.fromLocalFile(str(report.resolve()))):
+            self._append_proton_log(I18n.get("pp_ph_open_failed", self.lang).format(report=report))
+
+    def _use_protonated_receptor(self) -> None:
+        if self._protonated_path is not None:
+            self.receptor_prepared.emit(str(self._protonated_path))
+
+    def _keep_residues(self) -> frozenset[str]:
+        return frozenset(
+            token.strip().upper()
+            for token in self.keep_residues_edit.text().split(",")
+            if token.strip()
+        )
+
+    def _selected_chain(self) -> str | None:
+        chain = self.chain_combo.currentText()
+        return chain if len(chain) == 1 else None
+
     def _run_preparation(self) -> None:
-        """Strip HETATM, filter chain, and write the prepared PDB. Protonation stays a stub."""
+        """Prepare the selected structure using the requested mode."""
+        if self._protonation_worker is not None:
+            return
         if not self.input_path or not self.input_path.exists():
             QMessageBox.warning(
                 self,
@@ -352,6 +513,10 @@ class PrepareProteinTab(QWidget):
             )
             return
         output_path = Path(output_text)
+        self._clear_proton_result()
+        if self.experimental_proton_checkbox.isChecked():
+            self._run_protonation(output_path)
+            return
         pdbqt_output = output_path.with_suffix(".pdbqt") if self.pdbqt_checkbox.isChecked() else None
         if pdbqt_output is not None:
             self._preparation_directory = tempfile.TemporaryDirectory(prefix="vinalab_prepare_")
@@ -369,15 +534,8 @@ class PrepareProteinTab(QWidget):
             )
             return
 
-        keep_residues = {
-            token.strip().upper()
-            for token in self.keep_residues_edit.text().split(",")
-            if token.strip()
-        }
-        selected_chain = self.chain_combo.currentText()
-        chain_filter = (
-            selected_chain if selected_chain and len(selected_chain) == 1 else None
-        )
+        keep_residues = self._keep_residues()
+        chain_filter = self._selected_chain()
 
         kept: list[str] = []
         removed_hetatm = 0
@@ -436,12 +594,7 @@ class PrepareProteinTab(QWidget):
                                 results[0].errors if results else "PDBQT não gerado.")
 
     def _add_hydrogens_stub(self, output_path: Path) -> None:
-        """Add hydrogens via Open Babel CLI (`obabel -h`) at neutral pH.
-
-        For physiologically accurate protonation (pKa-aware), users should still
-        run H++/Reduce externally. This pipeline only adds polar/explicit
-        hydrogens via Open Babel and overwrites the prepared PDB in-place.
-        """
+        """Use Open Babel's explicit hydrogen addition for the basic option."""
         import subprocess
         import sys
         from core.native_tools import find_obabel_executable, native_tool_env
@@ -499,6 +652,6 @@ class PrepareProteinTab(QWidget):
                 pass
 
         self.log_console.append(
-            f"Hidrogênios adicionados via Open Babel em {output_path.name}. "
-            "Para protonação dependente de pKa, considere H++ ou Reduce."
+            ("Hidrogênios adicionados via Open Babel em " if self.lang == "pt"
+             else "Hydrogens added with Open Babel to ") + output_path.name
         )

@@ -25,6 +25,7 @@ from threading import Lock
 
 from core.file_utils import validate_ligand_pdbqt
 from core.conversion_io import atomic_conversion, validate_prepared_pdbqt
+from core.converter_boron import source_has_boron
 from core.native_tools import find_obabel_executable, native_tool_env
 
 logger = logging.getLogger(__name__)
@@ -103,6 +104,10 @@ class FileConverter:
         input_path: Path, output_path: Path, input_format: str, backend: str = "auto"
     ) -> ConversionResult:
         """Use the requested engine; automatic mode reports every failed attempt."""
+        from core.protein_protonation import is_ph_prepared_pdb
+
+        if is_ph_prepared_pdb(input_path):
+            raise ValueError("O PDB preparado em pH específico exige conversão como receptor.")
         if backend not in {"auto", "meeko", "openbabel"}:
             raise ValueError(f"Preparador de ligante desconhecido: {backend}")
         if input_format not in {"pdb", "mol2", "sdf"}:
@@ -335,11 +340,25 @@ class FileConverter:
 
 
     @staticmethod
-    @atomic_conversion("receptor")
     def convert_pdb_to_pdbqt_receptor(
         input_path: Path, output_path: Path, allow_fallback: bool = False
     ) -> ConversionResult:
-        """Convert a receptor PDB to PDBQT with Meeko in-process, OpenBabel fallback."""
+        """Convert a receptor, verifying protonation when the source was prepared at a pH."""
+        from core.protein_protonation import is_ph_prepared_pdb
+
+        source, target = Path(input_path), Path(output_path)
+        if is_ph_prepared_pdb(source):
+            from core.protein_protonation import convert_protonated_receptor
+
+            return convert_protonated_receptor(source, target)
+        return FileConverter._convert_receptor_pdb(source, target, allow_fallback)
+
+    @staticmethod
+    @atomic_conversion("receptor")
+    def _convert_receptor_pdb(
+        input_path: Path, output_path: Path, allow_fallback: bool,
+    ) -> ConversionResult:
+        """Convert a standard receptor with Meeko and an optional Open Babel fallback."""
         meeko_result = FileConverter._convert_receptor_via_meeko(input_path, output_path)
         if meeko_result is not None and meeko_result.success:
             return meeko_result
@@ -453,6 +472,10 @@ class FileConverter:
     ) -> ConversionResult:
         """Read MOL2/SDF via Open Babel, then parameterize the receptor with Meeko."""
         import tempfile
+        from core.protein_protonation import is_ph_prepared_pdb
+
+        if is_ph_prepared_pdb(input_path):
+            raise ValueError("O receptor preparado em pH específico deve ser convertido a partir do PDB e do relatório.")
         try:
             from openbabel import pybel
             if FileConverter._multi_molecule_note(input_path, FileConverter._obabel_input_format(input_path)):
@@ -482,7 +505,9 @@ class FileConverter:
     @staticmethod
     def auto_convert(input_path: Path, molecule_type: str) -> ConversionResult:
         """Auto-detect input format and convert to PDBQT for ligand or receptor."""
-        detected = FileConverter._detect_format(input_path)
+        from core.protein_protonation import is_ph_prepared_pdb
+
+        detected = "pdb" if is_ph_prepared_pdb(input_path) else FileConverter._detect_format(input_path)
         output_path = input_path.with_suffix(".pdbqt")
         if detected == "pdbqt":
             try:
@@ -589,15 +614,18 @@ class FileConverter:
 
         input_format = FileConverter._obabel_input_format(input_path)
         try:
-            molecule = pybel.readstring(input_format, input_path.read_text(encoding="utf-8-sig"))
-            if receptor:
+            source_text = input_path.read_text(encoding="utf-8-sig")
+            molecule = pybel.readstring(input_format, source_text)
+            if receptor or source_has_boron(source_text):
                 molecule.OBMol.AddHydrogens()
             else:
                 # Peptide/ligand MOL2 files often carry charged termini (N.4, O.co2)
                 # and no explicit hydrogens; pH-aware protonation is what makes them
                 # usable, mirroring `obabel ... -p 7.4`.
                 molecule.OBMol.AddHydrogens(False, True, LIGAND_PROTONATION_PH)
-            options = {"r": True} if receptor else {}
+            # Keep disconnected metal ions/waters in the same rigid PDBQT record.
+            # Without "c", the writer restarts atom numbering at each component.
+            options = {"r": True, "c": True} if receptor else {}
             output_path.write_text(molecule.write("pdbqt", opt=options), encoding="utf-8")
         except Exception as exc:  # noqa: BLE001 - surface the underlying Open Babel error
             return ConversionResult(
@@ -631,6 +659,10 @@ class FileConverter:
         previous_error: str,
     ) -> ConversionResult:
         """Convert to PDBQT with Open Babel API first, then the CLI runtime."""
+        from core.protein_protonation import is_ph_prepared_pdb
+
+        if is_ph_prepared_pdb(input_path):
+            raise ValueError("O PDB preparado em pH específico exige a conversão que verifica a protonação.")
         input_format = FileConverter._obabel_input_format(input_path)
         multi_note = FileConverter._multi_molecule_note(input_path, input_format)
         if multi_note and receptor:
@@ -680,7 +712,9 @@ class FileConverter:
         command = [str(obabel), "-i" + FileConverter._obabel_input_format(input_path),
                    str(input_path), "-O", str(output_path)]
         if receptor:
-            command.append("-xr")
+            command.extend(["-xr", "-xc"])
+        elif source_has_boron(input_path.read_text(encoding="utf-8-sig")):
+            command.append("-h")
         else:
             command.extend(
                 ["-p", str(LIGAND_PROTONATION_PH), "--partialcharge", "gasteiger"]

@@ -1,0 +1,3 @@
+# Optional, local receptor preparation with pH-dependent protonation.
+pdb2pqr==3.8.0
+propka==3.5.1

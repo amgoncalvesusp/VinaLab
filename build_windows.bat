@@ -65,6 +65,14 @@ if errorlevel 1 (
     pause & exit /b 1
 )
 
+if /I "%~1"=="--with-protonation" (
+    "%PYTHON_EXE%" -m PyInstaller --noconfirm --clean --distpath dist\tools packaging\pyinstaller\Protonation.spec
+    if errorlevel 1 (
+        echo ERRO: Falha no componente de protonacao. Instale requirements-protonation.txt neste ambiente.
+        pause & exit /b 1
+    )
+)
+
 echo.
 echo ============================================
 echo  BUILD CONCLUIDO COM SUCESSO

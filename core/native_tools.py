@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 import importlib.util
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import struct
@@ -64,6 +65,41 @@ def find_vina_executable() -> Path | None:
         else ("vina",)
     )
     return find_native_executable(names, "vina")
+
+
+def find_coordipose_executable() -> Path | None:
+    """Locate the dedicated native scorer on supported platforms."""
+    if sys.platform.startswith("win"):
+        platform_dir, name = "windows", "coordipose.exe"
+    elif sys.platform.startswith("linux"):
+        platform_dir, name = "linux", "coordipose"
+    else:
+        return None
+    root = Path(__file__).resolve().parents[1]
+    for base in (Path(getattr(sys, "_MEIPASS", root)), root):
+        candidate = base / "tools" / "coordipose" / platform_dir / name
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return candidate
+    binary = shutil.which(name)
+    return Path(binary).resolve() if binary else None
+
+
+def coordipose_version(binary: Path) -> str:
+    """Read the native model identity before labeling poses as CoordiPose."""
+    try:
+        version = subprocess.run(
+            [str(binary), "--version"], env=native_tool_env(binary), capture_output=True,
+            text=True, errors="replace", timeout=10, check=False, creationflags=NO_WINDOW,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"CoordiPose --version timed out after 10 s: {binary}") from exc
+    if version.returncode:
+        diagnostic = (version.stderr.strip() or version.stdout.strip())[:1000]
+        raise RuntimeError(f"CoordiPose --version exited {version.returncode}: {diagnostic}")
+    for line in (version.stdout + "\n" + version.stderr).splitlines():
+        if re.match(r"^CoordiPose\s+\d+\.\d+\.\d+[\w.+-]*(?:\s|$)", line.strip()):
+            return line.strip()
+    raise RuntimeError(f"Unrecognized CoordiPose executable: {binary}")
 
 
 def native_tool_starts(
@@ -276,16 +312,16 @@ def _openbabel_roots() -> list[Path]:
         / f"python{sys.version_info.major}.{sys.version_info.minor}"
         / "site-packages"
         / "openbabel",
-        project_root / ".venv" / "Lib" / "site-packages" / "openbabel",
-        project_root
-        / ".venv"
-        / "lib"
-        / f"python{sys.version_info.major}.{sys.version_info.minor}"
-        / "site-packages"
-        / "openbabel",
-        project_root / "openbabel",
-        project_root / "vendor" / "openbabel",
     ]
+    spec = importlib.util.find_spec("openbabel")
+    if spec is not None and spec.origin:
+        roots.append(Path(spec.origin).resolve().parent)
+    if sys.platform.startswith("win"):
+        roots.append(project_root / ".venv" / "Lib" / "site-packages" / "openbabel")
+    else:
+        roots.append(project_root / ".venv" / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}"
+                     / "site-packages" / "openbabel")
+    roots.extend([project_root / "openbabel", project_root / "vendor" / "openbabel"])
     if not sys.platform.startswith("win"):
         roots.extend(
             [
@@ -296,9 +332,6 @@ def _openbabel_roots() -> list[Path]:
                 Path("/usr/local/share/openbabel"),
             ]
         )
-    spec = importlib.util.find_spec("openbabel")
-    if spec is not None and spec.origin:
-        roots.append(Path(spec.origin).resolve().parent)
     return _dedupe_existing_paths(roots)
 
 

@@ -43,6 +43,7 @@ VALID_AUTODOCK_TYPES = {
     "N",
     "NA",
     "NS",
+    "O",
     "OA",
     "OS",
     "S",
@@ -69,6 +70,8 @@ VALID_AUTODOCK_TYPES = {
     "FE",
     "Cu",
     "CU",
+    "Co",
+    "CO",
 }
 
 AUTODOCK_TYPE_ALIASES = {
@@ -80,6 +83,7 @@ AUTODOCK_TYPE_ALIASES = {
     "CA": "Ca",
     "FE": "Fe",
     "CU": "Cu",
+    "CO": "Co",
 }
 
 RESIDUE_ONE_LETTER = {
@@ -474,7 +478,7 @@ def _autodock_type_to_element(atom_name: str, atom_type: str) -> str:
         return "S"
     if token[:2] in {"HD", "HS"}:
         return "H"
-    if token[:2] in {"MG", "ZN", "FE", "CA", "MN", "CU"}:
+    if token[:2] in {"MG", "ZN", "FE", "CA", "MN", "CU", "CO"}:
         return token[:2].title()
     if token:
         return token[0].upper()

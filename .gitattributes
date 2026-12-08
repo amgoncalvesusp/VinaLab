@@ -1,0 +1,43 @@
+# Experimental receipts authenticate exact working-tree bytes on Windows and Linux.
+coordipose/experiments/d4/** -text
+coordipose/experiments/d3/rerank/fixed.py text eol=lf
+coordipose/experiments/d3/confirmation/results/runs.csv text eol=lf
+coordipose/experiments/d3/benchmark/co_only/paired.csv text eol=lf
+coordipose/experiments/search/experiment.py text eol=lf
+coordipose/external/panel.py text eol=lf
+coordipose/experiments/d5/** -text
+coordipose/experiments/d6/** -text
+coordipose/experiments/d7/** -text
+coordipose/experiments/d8/** -text
+coordipose/experiments/d9/** -text
+coordipose/experiments/d10/** -text
+coordipose/experiments/d11/** -text
+coordipose/experiments/d12/** -text
+coordipose/experiments/d13/** -text
+coordipose/experiments/d14/** -text
+coordipose/experiments/d15/** -text
+coordipose/experiments/d16/** -text
+coordipose/experiments/d17/** -text
+coordipose/experiments/d18/** -text
+coordipose/experiments/d19/** -text
+coordipose/experiments/d20_29/** -text
+coordipose/experiments/d30/** -text
+coordipose/experiments/d31/** -text
+coordipose/experiments/d32_41/** -text
+coordipose/experiments/d42_91/** -text
+coordipose/experiments/co_combined/budget/provenance/** -text
+
+
+# Preserve the bytes used by the release's frozen search configurations.
+coordipose/experiments/co100/**/*.json whitespace=cr-at-eol,blank-at-eol,blank-at-eof,space-before-tab
+coordipose/experiments/d5/bench/selection.py whitespace=cr-at-eol,blank-at-eol,blank-at-eof,space-before-tab
+coordipose/experiments/d5/guided/generate.py whitespace=cr-at-eol,blank-at-eol,blank-at-eof,space-before-tab
+# PDBQT is a fixed-column format. Upstream patch context also contains literal trailing blanks.
+coordipose/experiments/co_transfer/cases_b/8phm_oxa/*.pdbqt -text -whitespace
+coordipose/native/phenyl_pinacol_boronate.pdbqt -text -whitespace
+coordipose/native/vina-1.2.7.patch -whitespace
+# Preserve upstream notices verbatim.
+coordipose/standalone/licenses/*-copyright.txt -whitespace
+# Published example files bind static cross-platform test hashes and fixed columns.
+coordipose/gold/example_9H1D/* -whitespace
+coordipose/gold/LICENSE whitespace=cr-at-eol,blank-at-eol,blank-at-eof,space-before-tab

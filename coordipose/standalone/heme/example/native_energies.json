@@ -1,0 +1,38 @@
+{
+  "schema": "coordipose-fixed-v1",
+  "engine": "vina-1.2.7-score(0.0)",
+  "receptor_sha256": "24f586e15a9c64f33337df25e480f71134299d0b6e5edd28fb3996aa44cd7bf5",
+  "poses_sha256": "ae21e9aaf343b009e7213cec372c38bb7a7a6be6f1a5570dc6d01bd1be067eed",
+  "center": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "size": [
+    12.0,
+    12.0,
+    12.0
+  ],
+  "energies": [
+    [
+      1.477,
+      1.477,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      11.716,
+      11.716,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  ]
+}

@@ -1,0 +1,153 @@
+{
+  "engine": "CoordiPose 0.1.1-d2",
+  "upstream": {
+    "repository": "https://github.com/ccsb-scripps/AutoDock-Vina",
+    "version": "1.2.7",
+    "commit": "8eb40404f4f45608acb3b01427587ac049f27c1f"
+  },
+  "source_sha256": {
+    "coordination.hpp": "43b286d2dc0cc11090fa11bd969076826f4da74906122ba218bf77b86743f8a7",
+    "vina_field.hpp": "f05a1eb7dbca29221933fce9ae7d939b7fdde3a43f5b330c46c852e3c5529e37",
+    "vina-1.2.7.patch": "b4f7dcf554bbbac94744c65fc848d9cd8e666e71442cf2d982162d55cef2e7f1"
+  },
+  "model_build_option": "COORDIPOSE_ANIONIC_DONORS=ON",
+  "platforms": {
+    "windows": {
+      "frozen_sha256": "fbf30e6905c21d72e519af7c2d05b50c66732fe49279785d185aae5dea9925d3",
+      "hardened_sha256": "f4f2eaee6f29e35c0a81a70d4c9894c87fd48f8dc1f26de754ba6cf577900973",
+      "cases": [
+        {
+          "case": "3HS4_Zn",
+          "seed": 19,
+          "exhaustiveness": 1,
+          "cpu": 1,
+          "ligand_sha256": "0a0e4e1c7fee21a96b477647f32e0103b0ab7673d87e368c685c885ab8a01190",
+          "receptor_sha256": "a0fe3fcde1d9e22021b5eb0cfc960377cfa3f42b25299ba03172d8faa68a0243",
+          "coordinate_score_records": 18,
+          "records_sha256": "bfa8560e11a4ff741f75bbb168ea363782fa83d8ae1e8adc5725a89f598172c0",
+          "identical_coordinates_and_scores": true,
+          "before_nul_bytes": 29,
+          "after_nul_bytes": 0
+        },
+        {
+          "case": "3HS4_Co_substitution",
+          "seed": 19,
+          "exhaustiveness": 1,
+          "cpu": 1,
+          "ligand_sha256": "0a0e4e1c7fee21a96b477647f32e0103b0ab7673d87e368c685c885ab8a01190",
+          "receptor_sha256": "a8895edde484f3f6212e6a48168e328c81d7c9f1f4fa201ab669b8d7286ce146",
+          "coordinate_score_records": 18,
+          "records_sha256": "bfa8560e11a4ff741f75bbb168ea363782fa83d8ae1e8adc5725a89f598172c0",
+          "identical_coordinates_and_scores": true,
+          "before_nul_bytes": 29,
+          "after_nul_bytes": 0
+        },
+        {
+          "case": "5U48_arylboronic_acid",
+          "seed": 19,
+          "exhaustiveness": 1,
+          "cpu": 1,
+          "ligand_sha256": "4fefe8325dec9d972b0c7410da974da0809bded8f1a3feeeda92e1fd813d031a",
+          "receptor_sha256": "4b46e8f141f9763e11a942a8d7951694b1d653581de93897b05433ef3609b7d8",
+          "coordinate_score_records": 52,
+          "records_sha256": "f3b6805f6bc38d260e575b2014ceeeb5bf4ba3c015e841f3ac92dc9571bf1dd1",
+          "identical_coordinates_and_scores": true,
+          "before_nul_bytes": 94,
+          "after_nul_bytes": 0
+        }
+      ],
+      "ester": {
+        "fixture_sha256": "6d4096190991d3ef69abb41aa426495317dcbd6a77e177d29de4aab223faa172",
+        "frozen_exit": 0,
+        "hardened_exit": 1
+      },
+      "toolchain": "MSVC 19.50 x64, Release, Boost 1.84 shared (conda-forge)",
+      "distribution_sha256": {
+        "boost_filesystem.dll": "d9c3c341c477dcf7fd4d479806ef2280631cbcb0f4fccf4fe96347b884e9c190",
+        "boost_program_options.dll": "d778226807006d3a5450fd5eacefcb60f125602f4d45ce2b4fbf54d123e0b0a8",
+        "boost_thread.dll": "181ae1ae44b31d9f45a68238918940d7f2ae4c6654b59bb2d5b436d971c222f9",
+        "coordipose.exe": "f4f2eaee6f29e35c0a81a70d4c9894c87fd48f8dc1f26de754ba6cf577900973",
+        "LICENSE-Boost.txt": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566",
+        "LICENSE-Vina.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      }
+    },
+    "linux": {
+      "frozen_sha256": "74c384d5329fd09f0c461d91024c5e18ddbd3e967e4d621352493201192794f0",
+      "hardened_sha256": "8549e7dced527db633724ff900bf03788c0189745c99aad00aa99e06d769a4f0",
+      "cases": [
+        {
+          "case": "3HS4_Zn",
+          "seed": 19,
+          "exhaustiveness": 1,
+          "cpu": 1,
+          "ligand_sha256": "0a0e4e1c7fee21a96b477647f32e0103b0ab7673d87e368c685c885ab8a01190",
+          "receptor_sha256": "a0fe3fcde1d9e22021b5eb0cfc960377cfa3f42b25299ba03172d8faa68a0243",
+          "coordinate_score_records": 18,
+          "records_sha256": "b87f5764d5796f8a4f94afce4e4f934026cbe3d84b5daa8a475ebc982e7dbc57",
+          "identical_coordinates_and_scores": true,
+          "before_nul_bytes": 0,
+          "after_nul_bytes": 0
+        },
+        {
+          "case": "3HS4_Co_substitution",
+          "seed": 19,
+          "exhaustiveness": 1,
+          "cpu": 1,
+          "ligand_sha256": "0a0e4e1c7fee21a96b477647f32e0103b0ab7673d87e368c685c885ab8a01190",
+          "receptor_sha256": "0128464186b746b08bbf185101e9c3206d2697020d2a7390ff9d29ab3fada71f",
+          "coordinate_score_records": 18,
+          "records_sha256": "b87f5764d5796f8a4f94afce4e4f934026cbe3d84b5daa8a475ebc982e7dbc57",
+          "identical_coordinates_and_scores": true,
+          "before_nul_bytes": 0,
+          "after_nul_bytes": 0
+        },
+        {
+          "case": "5U48_arylboronic_acid",
+          "seed": 19,
+          "exhaustiveness": 1,
+          "cpu": 1,
+          "ligand_sha256": "4fefe8325dec9d972b0c7410da974da0809bded8f1a3feeeda92e1fd813d031a",
+          "receptor_sha256": "4b46e8f141f9763e11a942a8d7951694b1d653581de93897b05433ef3609b7d8",
+          "coordinate_score_records": 78,
+          "records_sha256": "41e180987c049c4b38d7a328bce1d373cb3d75ecce2b104b21eae15147b546b3",
+          "identical_coordinates_and_scores": true,
+          "before_nul_bytes": 0,
+          "after_nul_bytes": 0
+        }
+      ],
+      "ester": {
+        "fixture_sha256": "6d4096190991d3ef69abb41aa426495317dcbd6a77e177d29de4aab223faa172",
+        "frozen_exit": 0,
+        "hardened_exit": 1
+      },
+      "toolchain": "GNU C++ 13.3 x86-64, Release, Boost 1.83 static, static glibc executable",
+      "distribution_sha256": {
+        "coordipose": "8549e7dced527db633724ff900bf03788c0189745c99aad00aa99e06d769a4f0",
+        "LICENSE-Boost.txt": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566",
+        "LICENSE-Vina.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      }
+    }
+  },
+  "linux_jammy_smoke": {
+    "release": "Ubuntu 22.04 LTS base amd64, isolated root filesystem under WSL2",
+    "rootfs": "ubuntu-base-22.04-base-amd64.tar.gz",
+    "rootfs_sha256": "df6fe77cee11bd216ac532f0ee082bdc4da3c0cc1f1d9cb20f3f743196bc4b07",
+    "case": "3HS4",
+    "center_angstrom": [
+      -6.72,
+      -1.684,
+      15.288
+    ],
+    "box_angstrom": [
+      16,
+      16,
+      16
+    ],
+    "seed": 19,
+    "cpu": 1,
+    "exhaustiveness": 1,
+    "top_score": -9.135,
+    "frozen_and_hardened_output_byte_identical": true,
+    "elf_dynamic_section": false
+  }
+}

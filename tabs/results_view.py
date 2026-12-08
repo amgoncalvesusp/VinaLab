@@ -27,6 +27,8 @@ HEADER_TOOLTIPS = {
     "ItaVinaXGB-Lig": "Score de afinidade previsto pelo modelo ItaVinaXGB para o ligante",
     "RTMScore": "Score de docking por aprendizado de máquina (RTMScore). Mais negativo = melhor",
     "Vinardo": "Score de docking Vinardo. Mais negativo = melhor afinidade estimada",
+    "CoordiPose": "Score experimental para seleção de pose. Valores menores favorecem a pose segundo o modelo.",
+    "CoordiPose radial": "Score experimental do modelo radial de coordenação. Valores menores favorecem a pose.",
     "D para melhor (RMSD)": "Desvio quadrático médio em relação à melhor pose. Valores baixos indicam poses similares",
     "RMSD para melhor pose": "Desvio quadrático médio em relação à melhor pose. Valores baixos indicam poses similares",
     "Fixada": "Indica se a pose foi fixada/marcada pelo usuário",
@@ -176,7 +178,16 @@ def parse_pdbqt_atoms(text: str) -> tuple[list[dict], set[tuple[int, int]]]:
 
 def pdbqt_text_to_view_pdb(text: str, include_conect: bool) -> str:
     """Convert PDBQT text to viewer-safe PDB, preserving coordinates and adding simple ligand CONECT records."""
+    if include_conect:
+        from core.converter_boron import export_mapped_boron
+        mapped = export_mapped_boron(text, "pdb")
+        if mapped is not None:
+            return mapped
     atoms, forced_bonds = parse_pdbqt_atoms(text)
+    # Rigid Open Babel PDBQT can restart numbering at TER for a separate metal ion.
+    # This receptor view emits no CONECT records, so all atom IDs can be remapped.
+    if not include_conect and len({atom["serial"] for atom in atoms}) != len(atoms):
+        atoms = [{**atom, "serial": index} for index, atom in enumerate(atoms, 1)]
     if not include_conect:
         amino_acids = set("ALA ARG ASN ASP CYS GLN GLU GLY HIS ILE LEU LYS MET PHE PRO SER THR TRP TYR VAL HID HIE HIP CYX".split())
         atoms = [{**atom, "record": "ATOM"} if atom["resname"] in amino_acids else atom for atom in atoms]
@@ -360,7 +371,7 @@ def _element_from_atom(atom_name: str, atom_type: str) -> str:
         return "S"
     if token[:2] in {"HD", "HS"}:
         return "H"
-    if token[:2] in {"MG", "ZN", "FE", "CA", "MN", "CU"}:
+    if token[:2] in {"MG", "ZN", "FE", "CA", "MN", "CU", "CO"}:
         return token[:2].title()
     if token:
         return token[0].upper()

@@ -1,0 +1,22 @@
+{
+  "name": "CoordiPose heme Fe axial N pilot v1",
+  "status": "fixed before candidate generation and inspection",
+  "scope": "noncovalent docking to receptor heme with an available axial site; neutral acceptor-like nitrogens represented by PDBQT NA",
+  "base_score": "reported Vina affinity for the searched pose, without further minimization",
+  "nitrogen_type": "NA",
+  "optimal_distance_A": 2.15,
+  "distance_width_A": 0.35,
+  "angle_width_deg": 22.5,
+  "well_depth_kcal_mol": 2.0,
+  "occupied_site_max_A": 2.7,
+  "occupied_site_cone_deg": 35.0,
+  "occupant_elements": ["N", "O", "S"],
+  "pose_max_rmsd_A": 2.0,
+  "contact_min_A": 1.7,
+  "contact_max_A": 2.7,
+  "contact_max_angle_deg": 30.0,
+  "reference": "External geometric anchor: mammalian CYP2B4 complex with 4-(4-chlorophenyl)imidazole reports 2.14 angstrom (https://doi.org/10.1074/jbc.M403349200). Widths, depth and gates are pilot hypotheses, fixed without fitting.",
+  "evaluation": "Success requires symmetry-corrected heavy-atom RMSD without superposition, Fe to the reference nitrogen or graph-equivalent nitrogen within both distance bounds, same face as the reference donor, and angle to heme normal <= contact_max_angle_deg. Also report RMSD-only success, generation availability, and reference donor presence independent of RMSD.",
+  "tie_break": "ascending score followed by original search pose order, stable for both methods",
+  "promotion": "No promoted parameter from the development set or an aggregate score alone. External-family evidence assessed separately; two related held-out structures are exploratory."
+}

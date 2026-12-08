@@ -1,0 +1,35 @@
+{
+  "analysis": "exploratory; fixed initial guided configuration versus frozen selected configuration",
+  "trial": 1,
+  "params": {
+    "conformers": 16,
+    "orientations": 96,
+    "refine_steps": 42,
+    "refine_starts": 72,
+    "oo_max": 2.65,
+    "co_dist": 2.16,
+    "aryl_span": 55.0,
+    "vacancy_bias": 0.5,
+    "steric_weight": 9.0,
+    "polar_weight": 1.25,
+    "hydrophobic_weight": 0.65,
+    "angle_weight": 4.5,
+    "strain_weight": 0.25,
+    "rotation_max": 24.0,
+    "translation_max": 0.24
+  },
+  "identical_to_selected": false,
+  "selected_trial": 44,
+  "primary_receipt_sha256": "89d02f83e78cf4790e35cc1fe0758b9939b573f2f0f15ff0454da20ceabcca34",
+  "development_sha256": "025c68a53bf04001a5371df7add22a2b5e855ff5cc87c3c5bc137b79561441cb",
+  "reserved_seeds": [
+    482751631,
+    493851907,
+    515738263,
+    547931873,
+    589173371,
+    631835419,
+    673951193,
+    715387541
+  ]
+}

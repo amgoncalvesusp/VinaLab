@@ -1,8 +1,5 @@
 ﻿# -*- coding: utf-8 -*-
-"""Docking parameter tab and execution wiring.
-
-VinaLab Light keeps the docking surface focused on AutoDock Vina native scoring: Vina for the standard workflow and Vinardo for the bundled alternative.
-"""
+"""Docking parameter tab and execution wiring."""
 
 import json
 from pathlib import Path
@@ -40,6 +37,8 @@ from core.docking_engine import (
 from core.environment_manager import EnvironmentManager
 from core.file_utils import is_pdbqt_file, pdbqt_coordinate_bounds, pdbqt_receptor_atoms
 from core.i18n import I18n
+from core.native_tools import find_coordipose_executable
+from core.result_series import COORDIPOSE_MODELS
 from core.scrolling import ScrollManager
 
 
@@ -67,6 +66,28 @@ SCORING_OPTIONS = [
         "available_check": "always",
         "vina_sf_name": "vinardo",
         "stars": 3,
+    },
+    {
+        "key": "coordipose",
+        "label_pt": "CoordiPose direcional (experimental)",
+        "label_en": "CoordiPose directional (experimental)",
+        "desc_pt": "Receptor rígido e CPU. Coordenação de Zn e sítios tetraédricos de Co com três doadores retidos. Suporte piloto a ácidos arilborônicos neutros.",
+        "desc_en": "Rigid receptor, CPU. Zn coordination and tetrahedral Co sites with three retained donors. Pilot support for neutral arylboronic acids.",
+        "ref_url": "",
+        "ref_label": "",
+        "available_check": "coordipose",
+        "vina_sf_name": "coordipose",
+    },
+    {
+        "key": "coordipose-radial",
+        "label_pt": "CoordiPose radial (experimental)",
+        "label_en": "CoordiPose radial (experimental)",
+        "desc_pt": "Pontua a distância metal–doador sem preferência angular. Mesmos tipos químicos e requisito de receptor rígido do modo direcional.",
+        "desc_en": "Scores metal–donor distance without an angular preference. Uses the same chemical types and rigid receptor requirement as directional mode.",
+        "ref_url": "",
+        "ref_label": "",
+        "available_check": "coordipose",
+        "vina_sf_name": "coordipose-radial",
     },
 ]
 MAX_STARS = 4
@@ -165,13 +186,15 @@ class ScoringFunctionSelector(QGroupBox):
             description.setObjectName("label_muted")
             description.setWordWrap(True)
             unavailable_reason = self.unavailable_reason(option, self.lang)
-            if unavailable_reason:
+            if unavailable_reason and option["key"] not in COORDIPOSE_MODELS:
                 checkbox.setEnabled(False)
                 description.setEnabled(False)
                 checkbox.setToolTip(unavailable_reason)
             ref_button.clicked.connect(
                 lambda _, url=option["ref_url"]: QDesktopServices.openUrl(QUrl(url))
             )
+            if not option["ref_url"]:
+                ref_button.hide()
             checkbox.toggled.connect(
                 lambda checked, key=option["key"]: self._selection_toggled(key, checked)
             )
@@ -235,7 +258,7 @@ class ScoringFunctionSelector(QGroupBox):
         """Return scoring options ordered by literature-based recommendation."""
         native = {option["key"]: option for option in SCORING_OPTIONS}
         external = {option["key"]: option for option in self._external_options()}
-        order = ["vina", "vinardo"]
+        order = ["vina", "vinardo", *COORDIPOSE_MODELS]
         merged = {**native, **external}
         return [merged[key] for key in order if key in merged]
 
@@ -255,6 +278,9 @@ class ScoringFunctionSelector(QGroupBox):
 
     def unavailable_reason(self, option: dict, lang: str) -> str:
         """Return a user-facing reason when a scoring option is unavailable."""
+        if option["available_check"] == "coordipose" and find_coordipose_executable() is None:
+            return ("Executável CoordiPose ausente nesta plataforma." if lang == "pt"
+                    else "CoordiPose executable missing for this platform.")
         if option["available_check"] == "archive" and not option.get(
             "archive_available", False
         ):
@@ -329,6 +355,8 @@ class DockingTab(QWidget):
         self._progress_timer.timeout.connect(self._update_run_status)
         self.run_button = QPushButton()
         self.run_button.setObjectName("btn_primary")
+        self.combined_search_button = QPushButton()
+        self.combined_search_button.setObjectName("btn_combined_search")
         self.dependency_status_label = QLabel()
         self.checklist_group = QGroupBox()
         self.checklist_layout = QVBoxLayout()
@@ -500,6 +528,22 @@ class DockingTab(QWidget):
         self.worker.finished.connect(self._worker_finished)
         self.worker.start()
 
+    def open_combined_search(self) -> None:
+        """Open the Co(II) O,O source-checkout prototype."""
+        if self.worker and self.worker.isRunning():
+            return
+        from tabs.combined_search_dialog import CombinedSearchDialog
+
+        ligands = self.setup_provider.ligand_paths()
+        dialog = CombinedSearchDialog(
+            self, self.lang,
+            receptor=self.setup_provider.rigid_receptor_path() or self.setup_provider.receptor_path(),
+            ligand=ligands[0] if len(ligands) == 1 else None,
+            output=self.output_directory(),
+        )
+        dialog.exec()
+        dialog.deleteLater()
+
     def validate_protocol(self) -> None:
         """Run redocking validation against a crystallographic reference pose."""
         if self.worker and self.worker.isRunning():
@@ -615,6 +659,19 @@ class DockingTab(QWidget):
         self.blind_dock_button.setToolTip(I18n.get("tip_blind_dock", lang))
         self.save_box_button.setText(I18n.get("save_box", lang))
         self.run_button.setText(I18n.get("run_docking", lang))
+        self.combined_search_button.setText(
+            "Busca combinada Co(II) O,O (experimental)" if lang == "pt"
+            else "Co(II) O,O combined search (experimental)"
+        )
+        from core.combined_search_app import supported_source_checkout
+
+        combined_available = supported_source_checkout()
+        self.combined_search_button.setEnabled(combined_available and not (self.worker and self.worker.isRunning()))
+        if not combined_available:
+            self.combined_search_button.setToolTip(
+                "Requer o código-fonte do VinaLab, ambiente Python e medição de CPU no sistema." if lang == "pt"
+                else "Requires the VinaLab source checkout, its Python environment and OS CPU accounting."
+            )
         self.output_button.setText(I18n.get("browse_button", lang))
         self.scoring_selector.setToolTip(I18n.get("tip_scoring", lang))
         for widget in (self.center_x, self.center_y, self.center_z):
@@ -718,6 +775,8 @@ class DockingTab(QWidget):
 
         button_row = QHBoxLayout()
         self.run_button.clicked.connect(self.launch_docking)
+        self.combined_search_button.clicked.connect(self.open_combined_search)
+        button_row.addWidget(self.combined_search_button)
         button_row.addStretch()
         button_row.addWidget(self.cancel_button)
         button_row.addWidget(self.run_button)
@@ -1225,12 +1284,15 @@ class DockingTab(QWidget):
         for scoring_key in self.scoring_selector.selected_keys():
             option = self.scoring_selector.option_for_key(scoring_key)
             label = option["label_en"] if option else scoring_key
-            if scoring_key in {"vina", "vinardo"}:
+            if scoring_key in {"vina", "vinardo", *COORDIPOSE_MODELS}:
                 unavailable = (
                     self.scoring_selector.unavailable_reason(option, self.lang)
                     if option
                     else ""
                 )
+                if scoring_key in COORDIPOSE_MODELS and self.setup_provider.flexible_receptor_path():
+                    unavailable = ("CoordiPose requer receptor rígido." if self.lang == "pt"
+                                   else "CoordiPose requires a rigid receptor.")
                 checks.append(
                     (
                         "fail" if unavailable else "ok",
@@ -1511,6 +1573,9 @@ class DockingTab(QWidget):
         """Re-enable execution controls after worker completion."""
         self._progress_timer.stop()
         self.run_button.setEnabled(True)
+        from core.combined_search_app import supported_source_checkout
+
+        self.combined_search_button.setEnabled(supported_source_checkout())
         self.cancel_button.setEnabled(False)
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(100 if self.worker.run_status == "completed" else 0)
@@ -1519,6 +1584,7 @@ class DockingTab(QWidget):
     def _begin_run(self) -> None:
         """Show activity without inventing within-job percentage or ETA."""
         self.run_button.setEnabled(False)
+        self.combined_search_button.setEnabled(False)
         self.cancel_button.setEnabled(True)
         self.progress_bar.setRange(0, 0)
         self._run_started_at = monotonic()

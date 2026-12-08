@@ -1,8 +1,11 @@
 #define MyAppName "VinaLab Light"
 #ifndef MyAppVersion
-#define MyAppVersion "1.1.2"
+#define MyAppVersion "1.2.0"
 #endif
 #define MyAppExeName "VinaLab.exe"
+#ifndef MyDistDir
+#define MyDistDir "..\..\dist"
+#endif
 
 [Setup]
 AppId={{B8F4DFE2-68B9-4A44-8D84-67EFAE1CF4E9}
@@ -30,8 +33,10 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: checkedonce
 
 [Files]
-Source: "..\..\dist\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#MyDistDir}\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#MyDistDir}\tools\protonation\*"; DestDir: "{app}\tools\protonation"; Flags: ignoreversion recursesubdirs skipifsourcedoesntexist
 Source: "..\..\README.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\VERSION"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\RELEASE_NOTES_{#MyAppVersion}.md"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 

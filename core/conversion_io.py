@@ -6,6 +6,7 @@ from pathlib import Path
 import tempfile
 
 from core.file_utils import VALID_AUTODOCK_TYPES, validate_ligand_pdbqt
+from core.converter_boron import attach_source_boron_graph, validated_boron_graph
 
 
 def validate_prepared_pdbqt(path: Path, role: str) -> None:
@@ -13,11 +14,15 @@ def validate_prepared_pdbqt(path: Path, role: str) -> None:
     atoms = [line for line in lines if line.startswith(("ATOM  ", "HETATM"))]
     if not atoms:
         raise ValueError("O PDBQT não contém átomos.")
+    allowed_types = VALID_AUTODOCK_TYPES
+    if role == "ligand" and any(line[77:].strip() == "B" for line in atoms):
+        validated_boron_graph(path)
+        allowed_types = VALID_AUTODOCK_TYPES | {"B"}
     for line in atoms:
         values = [float(line[30:38]), float(line[38:46]), float(line[46:54]), float(line[70:76])]
         if not all(math.isfinite(value) for value in values):
             raise ValueError("O PDBQT contém coordenadas ou cargas não finitas.")
-        if line[77:].strip() not in VALID_AUTODOCK_TYPES:
+        if line[77:].strip() not in allowed_types:
             raise ValueError("O PDBQT contém um tipo atômico não suportado pelo Vina.")
     tags = [line.split()[0] for line in lines if line.strip()]
     if role == "ligand":
@@ -51,6 +56,8 @@ def atomic_conversion(role):
                         if role == "dynamic":
                             receptor = kwargs.get("receptor", args[0] if args else False)
                             actual_role = "receptor" if receptor else "ligand"
+                        if actual_role == "ligand":
+                            attach_source_boron_graph(source, staged)
                         validate_prepared_pdbqt(staged, actual_role)
                         staged.replace(target)
                     return ConversionResult(result.success, target, result.log, result.errors)

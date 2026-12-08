@@ -1,0 +1,3 @@
+# Preserve published ZIP contents and the input digests in the verification receipt.
+* -text
+example_9H1D/* -text

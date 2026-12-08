@@ -19,6 +19,8 @@ APP_NAME = "VinaLab"
 RELEASE_BASENAME = "VinaLab-Light"
 DEB_PACKAGE_NAME = "vinalab"
 LINUX_ARCH = "amd64"
+PROTONATION_DIR = Path("tools", "protonation")
+PROTONATION_CLI = "vinagui-protonation"
 LINUX_DEB_DEPENDS = (
     "autodock-vina, openbabel, libc6, libstdc++6, libgcc-s1, zlib1g, libgl1, libegl1, "
     "libxkbcommon-x11-0, libxcb-cursor0, libxcb-icccm4, libxcb-image0, "
@@ -61,14 +63,17 @@ def package_windows(version: str, dist_dir: Path, output_dir: Path) -> list[Path
     portable = output_dir / f"{RELEASE_BASENAME}-{version}-windows-x64-portable.zip"
     installer = output_dir / f"{RELEASE_BASENAME}-{version}-windows-x64-installer.zip"
     setup = output_dir / f"{RELEASE_BASENAME}-{version}-windows-x64-setup.exe"
+    protonation = protonation_entries(dist_dir, f"{PROTONATION_CLI}.exe")
 
     write_zip(
         portable,
         [
             (exe_path, f"{APP_NAME}.exe"),
             (Path("README.md"), "README.md"),
+            (Path("LICENSE"), "LICENSE"),
             (release_notes_path(version), f"RELEASE_NOTES_{version}.md"),
             (Path("VERSION"), "VERSION"),
+            *protonation,
         ],
     )
     artifacts = [portable]
@@ -85,8 +90,10 @@ def package_windows(version: str, dist_dir: Path, output_dir: Path) -> list[Path
                 ),
                 (Path("packaging/windows/install_windows.ps1"), "install_windows.ps1"),
                 (Path("README.md"), "README.md"),
+                (Path("LICENSE"), "LICENSE"),
                 (release_notes_path(version), f"RELEASE_NOTES_{version}.md"),
                 (Path("VERSION"), "VERSION"),
+                *protonation,
             ],
         )
         artifacts.append(installer)
@@ -100,17 +107,20 @@ def package_unix(version: str, dist_dir: Path, output_dir: Path, target: str) ->
     entries = [
         (executable, APP_NAME),
         (Path("README.md"), "README.md"),
+        (Path("LICENSE"), "LICENSE"),
         (release_notes_path(version), f"RELEASE_NOTES_{version}.md"),
         (Path("VERSION"), "VERSION"),
     ]
     if target == "linux":
         entries.append((Path("packaging/linux/vinalab.desktop"), "vinalab.desktop"))
         entries.append((Path("packaging/linux/run_vinalab.sh"), "run_vinalab.sh"))
+        entries.extend(protonation_entries(dist_dir, PROTONATION_CLI))
+    executable_names = {APP_NAME, "run_vinalab.sh", (PROTONATION_DIR / PROTONATION_CLI).as_posix()}
     with tarfile.open(archive, "w:gz") as handle:
         for source, arcname in entries:
             require_file(source)
             info = handle.gettarinfo(str(source), arcname=arcname)
-            if source == executable or arcname == "run_vinalab.sh":
+            if arcname in executable_names:
                 info.mode = 0o755
             with source.open("rb") as file_handle:
                 handle.addfile(info, file_handle)
@@ -172,6 +182,12 @@ def prepare_linux_deb_tree(
 
     shutil.copy2(executable, app_dir / APP_NAME)
     (app_dir / APP_NAME).chmod(0o755)
+    protonation = executable.parent / PROTONATION_DIR
+    if protonation.exists():
+        require_file(protonation / PROTONATION_CLI)
+        installed = app_dir / PROTONATION_DIR
+        shutil.copytree(protonation, installed, symlinks=True)
+        (installed / PROTONATION_CLI).chmod(0o755)
     shutil.copy2(Path("README.md"), doc_dir / "README.md")
     shutil.copy2(release_notes_path(version), doc_dir / f"RELEASE_NOTES_{version}.md")
     shutil.copy2(Path("LICENSE"), doc_dir / "copyright")
@@ -240,6 +256,18 @@ def write_zip(destination: Path, entries: list[tuple[Path, str]]) -> None:
         for source, arcname in entries:
             require_file(source)
             handle.write(source, arcname)
+
+
+def protonation_entries(dist_dir: Path, executable_name: str) -> list[tuple[Path, str]]:
+    directory = dist_dir / PROTONATION_DIR
+    if not directory.exists():
+        return []
+    require_file(directory / executable_name)
+    return [
+        (path, path.relative_to(dist_dir).as_posix())
+        for path in sorted(directory.rglob("*"))
+        if path.is_file()
+    ]
 
 
 def checksum_lines(paths: list[Path]) -> list[str]:

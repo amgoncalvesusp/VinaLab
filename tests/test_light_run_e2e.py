@@ -21,9 +21,9 @@ APP = QApplication.instance() or QApplication([])
 
 
 @pytest.fixture
-def real_docking_ui(tmp_path, monkeypatch):
+def real_docking_ui(tmp_path, monkeypatch, request):
     """Use real widgets and native runtime while isolating user preferences."""
-    if find_vina_executable() is None:
+    if getattr(request, "param", "vina") == "vina" and find_vina_executable() is None:
         pytest.skip("Bundled Vina CLI unavailable on this platform")
     Chem = pytest.importorskip("rdkit.Chem")
     AllChem = pytest.importorskip("rdkit.Chem.AllChem")
@@ -145,6 +145,71 @@ def test_real_docking_reuses_gui_with_current_settings(real_docking_ui, tmp_path
         previous_worker = tab.worker
     assert snapshots[0]["seed"] == 41
     assert snapshots[0]["scoring_functions"] == ["vina"]
+
+
+@pytest.mark.parametrize("real_docking_ui", ["coordipose"], indirect=True)
+def test_real_coordipose_runs_boron_from_gui(real_docking_ui, tmp_path):
+    """Source graph, native score and model identity survive a real GUI launch."""
+    from rdkit import Chem
+    from rdkit.Chem import AllChem
+    from core.native_tools import find_coordipose_executable
+
+    if find_coordipose_executable() is None:
+        pytest.skip("Native CoordiPose unavailable on this platform")
+    tab, results, dialogs = real_docking_ui
+    receptor = tmp_path / "cobalt_control.pdb"
+    peptide = (tmp_path / "receptor.pdb").read_text()
+    receptor.write_text(peptide.replace("\nEND\n", "\nHETATM   99 CO    CO Z 501       5.000   5.000   5.000  1.00 20.00          CO2+\nEND\n"))
+    cobalt = FileConverter._convert_via_openbabel(
+        receptor, receptor.with_suffix(".pdbqt"), True, "Open Babel selected for cobalt control."
+    )
+    assert cobalt.success, cobalt.errors
+    atom_ids = [line[6:11] for line in cobalt.output_path.read_text().splitlines()
+                if line.startswith(("ATOM  ", "HETATM"))]
+    assert len(atom_ids) == len(set(atom_ids))
+    tab.setup_provider.set_receptor_file(str(cobalt.output_path))
+    source = tmp_path / "phenylboronic.sdf"
+    molecule = Chem.AddHs(Chem.MolFromSmiles("OB(O)c1ccccc1"))
+    assert AllChem.EmbedMolecule(molecule, randomSeed=17) == 0
+    with Chem.SDWriter(str(source)) as writer:
+        writer.write(molecule)
+    prepared = FileConverter.auto_convert(source, "ligand")
+    assert prepared.success, prepared.errors
+    tab.setup_provider.set_ligand_file(str(prepared.output_path))
+    tab.output_edit.setText(str(tmp_path / "boron_run"))
+    tab.scoring_selector.set_selected_keys(["coordipose", "coordipose-radial"])
+    tab.seed.setValue(23)
+    tab.num_modes.setValue(1)
+    tab.run_button.click()
+    wait_for_run(tab)
+    assert not dialogs, dialogs
+    assert tab.worker.run_status == "completed", results.log_console.toPlainText()
+    assert {row["scoring_key"] for row in results.results} == {"coordipose", "coordipose-radial"}
+    assert len({row["output_file"] for row in results.results}) == 2
+    exported_table = results._dataframe()
+    log = tab.worker.log_path.read_text(encoding="utf-8")
+    assert "metal=Co" in log
+    for index, row in enumerate(results.results):
+        assert "CoordiPose" in row["scoring_version"]
+        assert f"--scoring {row['scoring_key']} " in log
+        assert any(line.startswith(("HETATM", "ATOM")) and line.split()[-1] == "B"
+                   for line in Path(row["output_file"]).read_text().splitlines())
+        assert exported_table.at[index, "Scorer version"] == row["scoring_version"]
+        assert "=vinardo" in row["receptor_site_terms"]
+        assert exported_table.at[index, "Receptor Zn/Co site terms"] == row["receptor_site_terms"]
+        score_cell = results.table.item(index, results.column_keys.index("docking_score"))
+        assert row["receptor_site_terms"] in score_cell.toolTip()
+        from core.complex_export import read_export_atoms
+        from tabs.results_dialogs import ExportWorker
+        for fmt in ("pdb", "mol2"):
+            destination = tmp_path / row["scoring_key"] / fmt
+            destination.mkdir(parents=True)
+            ExportWorker([row], destination, fmt, True, "en")._export_row(
+                {**row, "_export_name": "pose"}, destination, fmt
+            )
+            atoms = read_export_atoms((destination / f"pose_complex.{fmt}").read_text(), fmt)
+            assert [atom.xyz for atom in atoms if atom.element == "CO"] == [(5, 5, 5)]
+    assert "Docking score" in exported_table.columns
 
 
 def test_real_worker_error_stays_visible_and_saved(real_docking_ui, tmp_path):

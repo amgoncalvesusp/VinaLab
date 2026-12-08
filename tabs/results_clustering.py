@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 import logging
+from core.result_series import group_pose_series
 
 logger = logging.getLogger(__name__)
 
@@ -36,11 +37,10 @@ def build_pose_clusters(
     from scipy.spatial.distance import squareform
 
     clusters: list[dict] = []
-    grouped_rows: dict[str, list[dict]] = {}
-    for row in results:
-        grouped_rows.setdefault(str(row.get("ligand_name", "")), []).append(row)
+    grouped_rows = group_pose_series(results)
 
-    for ligand_name, rows in sorted(grouped_rows.items()):
+    for (ligand, scorer), rows in sorted(grouped_rows.items()):
+        ligand_name = f"{ligand} ({scorer})" if scorer else ligand
         prepared: list[tuple[dict, object]] = []
         for row in rows:
             try:

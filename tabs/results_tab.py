@@ -65,6 +65,7 @@ from core.rmsd import (
     symmetry_corrected_rmsd,
 )
 from core.scrolling import ScrollManager
+from core.result_series import COORDIPOSE_MODELS, has_coordipose_results
 from tabs.results_clustering import build_pose_clusters
 from tabs.results_plotly import (
     affinity_chart_html,
@@ -247,6 +248,8 @@ class ResultsTab(QWidget):
                 cell.font = Font(bold=True, color="FFFFFF")
                 cell.fill = PatternFill("solid", fgColor="4C3A75")
             for row in range(2, worksheet.max_row + 1):
+                if worksheet.cell(row=row, column=2).value in COORDIPOSE_MODELS.values():
+                    continue
                 affinity = worksheet.cell(row=row, column=4).value
                 fill = self._excel_fill_for_affinity(float(affinity))
                 for column in range(1, worksheet.max_column + 1):
@@ -347,7 +350,8 @@ class ResultsTab(QWidget):
         filter_row.addWidget(QLabel(I18n.get("ligand_col", self.lang)))
         filter_row.addWidget(self.ligand_filter, stretch=2)
         filter_row.addWidget(self.scoring_filter_button)
-        filter_row.addWidget(QLabel(I18n.get("affinity_col", self.lang)))
+        self.score_filter_label = QLabel(I18n.get("affinity_col", self.lang))
+        filter_row.addWidget(self.score_filter_label)
         filter_row.addWidget(self.affinity_min)
         filter_row.addWidget(self.affinity_max)
         filter_row.addWidget(QLabel("RMSD"))
@@ -532,10 +536,11 @@ class ResultsTab(QWidget):
     def _populate_table(self) -> None:
         """Render stored result rows into the QTableWidget."""
         scoring_headers = self._scoring_headers()
+        self.score_filter_label.setText(self._score_axis_label())
         headers = [
             I18n.get("ligand_col", self.lang),
             I18n.get("pose_rank", self.lang),
-            I18n.get("docking_score", self.lang),
+            self._score_axis_label("docking_score"),
             *scoring_headers,
             I18n.get("reference_rmsd", self.lang),
             I18n.get("reference_validation", self.lang),
@@ -564,7 +569,8 @@ class ResultsTab(QWidget):
         self.table.setRowCount(len(self.filtered_results))
         for row_index, row in enumerate(self.filtered_results):
             values = self._table_values(row, scoring_headers)
-            background = self._color_for_affinity(float(row.get("affinity", 0.0)))
+            background = (QColor("#f5f5f5") if row.get("scoring_key") in COORDIPOSE_MODELS
+                          else self._color_for_affinity(float(row.get("affinity", 0.0))))
             row_id = self._row_id(row)
             for column_index, value in enumerate(values):
                 item = QTableWidgetItem(str(value))
@@ -595,6 +601,10 @@ class ResultsTab(QWidget):
                         Qt.DisplayRole,
                         float(value) if key != "pose_rank" else int(value),
                     )
+                if key == "docking_score" and row.get("scoring_key") in COORDIPOSE_MODELS:
+                    label = I18n.get("coordipose_receptor_terms", self.lang)
+                    terms = row.get("receptor_site_terms") or I18n.get("coordipose_terms_unknown", self.lang)
+                    item.setToolTip(f"{label}: {terms}")
                 if key == "reference_validation":
                     item.setText({
                         "Pass": "Aprovada" if self.lang == "pt" else "Pass",
@@ -639,8 +649,9 @@ class ResultsTab(QWidget):
             axis.bar(range(len(affinities)), affinities, color="#7c5cbf")
             axis.set_xticks(range(len(labels)))
             axis.set_xticklabels(labels, rotation=45, ha="right", fontsize=8)
-            axis.set_ylabel(I18n.get("affinity_col", self.lang))
-            axis.set_title(I18n.get("chart_title", self.lang))
+            axis.set_ylabel(self._score_axis_label())
+            title_key = "score_distribution" if has_coordipose_results(rows) else "chart_title"
+            axis.set_title(I18n.get(title_key, self.lang))
             if reference_rows:
                 scatter_axis = self.figure.add_subplot(122)
                 xs = [float(row["reference_rmsd"]) for row in reference_rows]
@@ -660,7 +671,7 @@ class ResultsTab(QWidget):
                 if cutoff > 0:
                     scatter_axis.axvline(cutoff, color="#8a5a00", linestyle="--")
                 scatter_axis.set_xlabel(I18n.get("reference_rmsd", self.lang))
-                scatter_axis.set_ylabel(I18n.get("affinity_col", self.lang))
+                scatter_axis.set_ylabel(self._score_axis_label())
                 scatter_axis.set_title(I18n.get("score_vs_reference_rmsd", self.lang))
                 self.figure.tight_layout()
         self.canvas.draw_idle()
@@ -671,8 +682,8 @@ class ResultsTab(QWidget):
             try:
                 html_path = affinity_chart_html(
                     rows,
-                    I18n.get("affinity_col", self.lang),
-                    I18n.get("chart_title", self.lang),
+                    self._score_axis_label(),
+                    I18n.get(title_key, self.lang),
                 )
                 self.affinity_web.setUrl(QUrl.fromLocalFile(str(html_path)))
             except Exception as exc:  # noqa: BLE001 - chart is non-critical
@@ -683,6 +694,8 @@ class ResultsTab(QWidget):
     def _dataframe(self, rows: list[dict] | None = None) -> pd.DataFrame:
         """Return results as a pandas DataFrame."""
         rows = self.results if rows is None else rows
+        has_coordipose = has_coordipose_results(rows)
+        score_column = "Docking score" if has_coordipose else "Affinity (kcal/mol)"
         return pd.DataFrame(
             [
                 (
@@ -692,7 +705,7 @@ class ResultsTab(QWidget):
                             "scoring_function", row.get("scoring_key", "")
                         ),
                         "Mode #": row["mode"],
-                        "Affinity (kcal/mol)": row["affinity"],
+                        score_column: row["affinity"],
                         "Vina affinity (kcal/mol)": row.get("vina_affinity", ""),
                         "Reference RMSD": row.get("reference_rmsd", ""),
                         "Reference validation": row.get(
@@ -713,6 +726,13 @@ class ResultsTab(QWidget):
                         "CNNscore": row.get("cnn_score", ""),
                         "CNNaffinity": row.get("cnn_affinity", ""),
                         "Output file": row.get("output_file", ""),
+                        **({
+                            "Scorer version": row.get("scoring_version", ""),
+                            "Receptor Zn/Co site terms": (
+                                (row.get("receptor_site_terms") or "Not reported")
+                                if row.get("scoring_key") in COORDIPOSE_MODELS else ""
+                            ),
+                        } if has_coordipose else {}),
                     }
                     | {
                         header: row.get("affinity", "")
@@ -742,7 +762,7 @@ class ResultsTab(QWidget):
                 I18n.get("ligand_col", self.lang),
                 "Scoring",
                 I18n.get("mode_col", self.lang),
-                I18n.get("affinity_col", self.lang),
+                self._score_axis_label(),
                 "Vina affinity",
                 I18n.get("reference_rmsd", self.lang),
                 I18n.get("reference_validation", self.lang),
@@ -1127,6 +1147,7 @@ class ResultsTab(QWidget):
             item
             for item in self.results
             if item.get("ligand_name") == row.get("ligand_name")
+            and item.get("scoring_key") == row.get("scoring_key")
         ]
         top_rows = sorted(same_ligand, key=self._docking_score)[:10]
         if not top_rows:
@@ -1402,7 +1423,7 @@ class ResultsTab(QWidget):
     def _update_consensus_tab(self) -> None:
         """Compute consensus ranking when two or more scoring functions are present."""
         scoring_labels = self._scoring_headers()
-        if len(scoring_labels) < 2:
+        if len(scoring_labels) < 2 or has_coordipose_results(self.results):
             self._set_consensus_tab_visible(False)
             return
 
@@ -1446,6 +1467,8 @@ class ResultsTab(QWidget):
 
     def _build_consensus_rows(self, scoring_labels: list[str]) -> list[dict]:
         """Build consensus metrics across active scoring functions."""
+        if has_coordipose_results(self.results):
+            return []
         pose_scores: dict[tuple[str, int], dict] = {}
         for row in self.results:
             scoring_label = row.get("scoring_function", row.get("scoring_key", ""))
@@ -2117,6 +2140,10 @@ class ResultsTab(QWidget):
                 if row.get("scoring_function") or row.get("scoring_key")
             }
         )
+
+    def _score_axis_label(self, default: str = "affinity_col") -> str:
+        key = "rp_col_docking_score" if has_coordipose_results(self.results) else default
+        return I18n.get(key, self.lang)
 
     @staticmethod
     def _color_for_affinity(affinity: float) -> QColor:

@@ -4,6 +4,7 @@
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
+from xml.sax.saxutils import escape
 import tempfile
 
 from PySide6.QtCore import QUrl
@@ -31,6 +32,7 @@ from reportlab.platypus import (
 )
 
 from core.i18n import I18n
+from core.result_series import group_pose_series, has_coordipose_results
 from core.scrolling import ScrollManager
 
 
@@ -114,6 +116,9 @@ class ReportTab(QWidget):
         ]
         for key, value in self.parameters.items():
             story.append(Paragraph(f"{key}: {value}", styles["Normal"]))
+        versions = sorted({row["scoring_version"] for row in self.results if row.get("scoring_version")})
+        for version in versions:
+            story.append(Paragraph(escape(version), styles["Normal"]))
         story.extend(
             [
                 Spacer(1, 12),
@@ -190,6 +195,7 @@ class ReportTab(QWidget):
         self.open_button.setText(I18n.get("open_folder", lang))
         self.pdf_button.setToolTip(I18n.get("generate_pdf", lang))
         self.open_button.setToolTip(I18n.get("open_folder", lang))
+        self._refresh_summary()
 
     def _build_ui(self) -> None:
         """Build the report tab layout."""
@@ -212,6 +218,11 @@ class ReportTab(QWidget):
 
     def _refresh_summary(self) -> None:
         """Refresh summary labels from stored results."""
+        has_coordipose = has_coordipose_results(self.results)
+        for key in ("best", "mean"):
+            self.form_labels[f"{key}_affinity"].setText(
+                I18n.get(f"{key}_score" if has_coordipose else f"{key}_affinity", self.lang)
+            )
         if not self.results:
             self.best_label.setText("N/A")
             self.mean_label.setText("N/A")
@@ -220,8 +231,16 @@ class ReportTab(QWidget):
             return
         affinities = [float(row["affinity"]) for row in self.results]
         counts = Counter(row["ligand_name"] for row in self.results)
-        self.best_label.setText(f"{min(affinities):.3f} kcal/mol")
-        self.mean_label.setText(f"{sum(affinities) / len(affinities):.3f} kcal/mol")
+        if has_coordipose:
+            scores = {}
+            for row in self.results:
+                label = row.get("scoring_function") or row.get("scoring_key") or "Vina"
+                scores.setdefault(label, []).append(float(row["affinity"]))
+            self.best_label.setText(" · ".join(f"{label} {min(group):.3f}" for label, group in scores.items()))
+            self.mean_label.setText(" · ".join(f"{label} {sum(group)/len(group):.3f}" for label, group in scores.items()))
+        else:
+            self.best_label.setText(f"{min(affinities):.3f} kcal/mol")
+            self.mean_label.setText(f"{sum(affinities) / len(affinities):.3f} kcal/mol")
         self.ligands_label.setText(str(len(counts)))
         self.poses_label.setText(
             ", ".join(f"{ligand}: {count}" for ligand, count in counts.items())
@@ -243,10 +262,7 @@ class ReportTab(QWidget):
                 *scoring_labels,
             ]
         ]
-        grouped: dict[str, list[dict]] = {}
-        for row in self.results:
-            grouped.setdefault(row["ligand_name"], []).append(row)
-        for ligand, rows in sorted(grouped.items()):
+        for (ligand, _), rows in sorted(group_pose_series(self.results).items()):
             for row in sorted(rows, key=lambda item: float(item.get("affinity", 0.0)))[
                 :10
             ]:
@@ -255,7 +271,7 @@ class ReportTab(QWidget):
                     [
                         ligand,
                         str(row.get("pose_rank", row.get("mode", ""))),
-                        f"{float(row.get('vina_affinity', row.get('affinity', 0.0))):.3f}",
+                        f"{float(row['affinity']):.3f}",
                         *[
                             f"{float(row.get('affinity', 0.0)):.3f}"
                             if scoring == label
@@ -269,6 +285,8 @@ class ReportTab(QWidget):
     def _consensus_table(self) -> Table | Paragraph:
         """Create consensus ranking report table."""
         provider = self.analysis_provider
+        if has_coordipose_results(self.results):
+            return Paragraph(I18n.get("independent_searches", self.lang), getSampleStyleSheet()["Normal"])
         if provider is None or len(provider._scoring_headers()) < 2:
             return Paragraph(
                 I18n.get("rp_consensus_need_two", self.lang),
@@ -351,10 +369,7 @@ class ReportTab(QWidget):
                 I18n.get("rp_col_top_residues", self.lang),
             ]
         ]
-        grouped: dict[str, list[dict]] = {}
-        for row in self.results:
-            grouped.setdefault(row["ligand_name"], []).append(row)
-        for ligand, rows in sorted(grouped.items()):
+        for (ligand, scorer), rows in sorted(group_pose_series(self.results).items()):
             best = min(rows, key=lambda item: float(item.get("affinity", 0.0)))
             try:
                 view_dir = Path(tempfile.mkdtemp(prefix="vinalab_report_interactions_"))
@@ -371,7 +386,7 @@ class ReportTab(QWidget):
                 ) or I18n.get("rp_no_contacts", self.lang)
             except Exception as exc:  # noqa: BLE001 - report should still be generated
                 summary = I18n.get("rp_skipped", self.lang).format(exc=exc)
-            data.append([ligand, summary])
+            data.append([f"{ligand} ({scorer})" if scorer else ligand, summary])
         return self._styled_table(data)
 
     def _warnings_table(self) -> Table:

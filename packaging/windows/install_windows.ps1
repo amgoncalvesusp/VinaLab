@@ -5,7 +5,7 @@ $AppName = "VinaLab"
 $InstallRoot = Join-Path $env:LOCALAPPDATA $AppName
 $SourceDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $VersionFile = Join-Path $SourceDir "VERSION"
-$Version = "1.1.2"
+$Version = "1.2.0"
 if (Test-Path $VersionFile) {
     $Version = (Get-Content -Raw -Path $VersionFile).Trim()
 }
@@ -20,6 +20,13 @@ if (-not (Test-Path $ExeSource)) {
 
 New-Item -ItemType Directory -Force -Path $InstallRoot | Out-Null
 Copy-Item -Force -Path $ExeSource -Destination $ExeTarget
+
+$ProtonationSource = Join-Path $SourceDir "tools\protonation"
+if (Test-Path -LiteralPath (Join-Path $ProtonationSource "vinagui-protonation.exe") -PathType Leaf) {
+    $ToolsTarget = Join-Path $InstallRoot "tools"
+    New-Item -ItemType Directory -Force -Path $ToolsTarget | Out-Null
+    Copy-Item -LiteralPath $ProtonationSource -Destination $ToolsTarget -Recurse -Force
+}
 
 if (Test-Path $LegacyRuntime) {
     Remove-Item -LiteralPath $LegacyRuntime -Recurse -Force

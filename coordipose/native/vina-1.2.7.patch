@@ -1,0 +1,489 @@
+diff --git a/src/lib/atom_constants.h b/src/lib/atom_constants.h
+index 901d003..3a85a62 100755
+--- a/src/lib/atom_constants.h
++++ b/src/lib/atom_constants.h
+@@ -40,7 +40,8 @@ const sz EL_TYPE_Si   = 10; // Silicon
+ const sz EL_TYPE_At   = 11; // Astatine
+ const sz EL_TYPE_Met  = 12;
+ const sz EL_TYPE_Dummy= 13;
+-const sz EL_TYPE_SIZE = 14;
++const sz EL_TYPE_B = 14;
++const sz EL_TYPE_SIZE = 15;
+ 
+ // AutoDock4
+ const sz AD_TYPE_C    =  0;
+@@ -74,7 +75,9 @@ const sz AD_TYPE_CG1  = 27;
+ const sz AD_TYPE_CG2  = 28;
+ const sz AD_TYPE_CG3  = 29;
+ const sz AD_TYPE_W    = 30; // hydrated ligand
+-const sz AD_TYPE_SIZE = 31;
++const sz AD_TYPE_B = 31;
++const sz AD_TYPE_Co = 32;
++const sz AD_TYPE_SIZE = 33;
+ 
+ // X-Score
+ const sz XS_TYPE_C_H   =  0;
+@@ -109,7 +112,10 @@ const sz XS_TYPE_C_H_CG3 = 28;
+ const sz XS_TYPE_C_P_CG3 = 29;
+ const sz XS_TYPE_G3      = 30;
+ const sz XS_TYPE_W       = 31; // hydrated ligand
+-const sz XS_TYPE_SIZE    = 32;
++const sz XS_TYPE_B = 32;
++const sz XS_TYPE_S_A = 33;
++const sz XS_TYPE_N_SULF = 34;
++const sz XS_TYPE_SIZE = 35;
+ 
+ // DrugScore-CSD
+ const sz SY_TYPE_C_3   =  0;
+@@ -177,7 +183,9 @@ const atom_kind atom_kind_data[] = {
+ 	{"CG1",2.00000, 0.15000, 0.0, 0.0,   -0.00143,   33.51030,   0.77}, // 27
+ 	{"CG2",2.00000, 0.15000, 0.0, 0.0,   -0.00143,   33.51030,   0.77}, // 28
+ 	{"CG3",2.00000, 0.15000, 0.0, 0.0,   -0.00143,   33.51030,   0.77}, // 29
+-	{"W",  0.00000, 0.00000, 0.0, 0.0,    0.00000,    0.00000,   0.00}  // 30
++	{"W",  0.00000, 0.00000, 0.0, 0.0,    0.00000,    0.00000,   0.00}, // 30
++    {"B", 1.92, 0.0, 0.0, 0.0, 0.0, 0.0, 0.84}, // neutral trigonal organoboron pilot
++    {"Co", 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.75}  // preserve original indirect metal covalent radius
+ };
+ 
+ const fl metal_solvation_parameter = -0.00110;
+@@ -223,7 +231,9 @@ inline bool ad_is_heteroatom(sz ad) { // returns false for ad >= AD_TYPE_SIZE
+ 
+ inline sz ad_type_to_el_type(sz t) {
+ 	switch(t) {
+-		case AD_TYPE_C    : return EL_TYPE_C;
++		case AD_TYPE_B    : return EL_TYPE_B;
++        case AD_TYPE_Co   : return EL_TYPE_Met;
++        case AD_TYPE_C    : return EL_TYPE_C;
+ 		case AD_TYPE_A    : return EL_TYPE_C;
+ 		case AD_TYPE_N    : return EL_TYPE_N;
+ 		case AD_TYPE_O    : return EL_TYPE_O;
+@@ -292,7 +302,10 @@ const fl xs_vdw_radii[] = {
+     0.0, // G1
+     0.0, // G2
+     0.0, // G3
+-    0.0  // W
++    0.0, // W
++    1.92, // neutral trigonal B pilot
++    2.0,  // sulfur acceptor, same steric radius as S_P
++    1.8   // sulfonamidate N, otherwise N_DA
+ };
+ 
+ const fl xs_vinardo_vdw_radii[] = {
+@@ -327,7 +340,10 @@ const fl xs_vinardo_vdw_radii[] = {
+ 	0.0, // G1
+ 	0.0, // G2
+ 	0.0, // G3
+-	0.0	 // W
++    0.0, // W
++    1.92, // neutral trigonal B pilot
++    2.0,  // sulfur acceptor, same steric radius as S_P
++    1.7   // sulfonamidate N, otherwise N_DA
+ };
+ 
+ inline fl xs_radius(sz t) {
+@@ -365,14 +381,14 @@ inline bool xs_is_hydrophobic(sz xs) {
+ }
+ 
+ inline bool xs_is_acceptor(sz xs) {
+-	return xs == XS_TYPE_N_A ||
++	return xs == XS_TYPE_N_SULF || xs == XS_TYPE_N_A ||
+ 		   xs == XS_TYPE_N_DA ||
+ 		   xs == XS_TYPE_O_A ||
+ 		   xs == XS_TYPE_O_DA;
+ }
+ 
+ inline bool xs_is_donor(sz xs) {
+-	return xs == XS_TYPE_N_D ||
++	return xs == XS_TYPE_N_SULF || xs == XS_TYPE_N_D ||
+ 		   xs == XS_TYPE_N_DA ||
+ 		   xs == XS_TYPE_O_D ||
+ 		   xs == XS_TYPE_O_DA ||
+diff --git a/src/lib/cache.cpp b/src/lib/cache.cpp
+index ba9f3ee..9f2a497 100755
+--- a/src/lib/cache.cpp
++++ b/src/lib/cache.cpp
+@@ -48,7 +48,10 @@ std::string convert_XS_to_string(sz t) {
+ 		case XS_TYPE_Si      : return "Si";
+ 		case XS_TYPE_At      : return "At";
+ 		case XS_TYPE_Met_D   : return "Met_D";
+-		case XS_TYPE_W       : return "W";
++		case XS_TYPE_N_SULF  : return "N_SULF";
++        case XS_TYPE_B       : return "B";
++        case XS_TYPE_S_A     : return "S_A";
++        case XS_TYPE_W       : return "W";
+ 		default: VINA_CHECK(false);
+ 	}
+ }
+@@ -497,7 +500,11 @@ void cache::populate(const model &m, const precalculate &p, const szv &atom_type
+ 						VINA_FOR_IN(j, needed) {
+ 							const sz t2 = needed[j];
+ 							assert(t2 < nat);
+-							const sz type_pair_index = triangular_matrix_index_permissive(nat, t1, t2);
++							if (coordination.replaces(i, a, t2)) {
++                                affinities[j] += coordination.pair(i, t2, probe_coords - a.coords).energy;
++                                continue;
++                            }
++                            const sz type_pair_index = triangular_matrix_index_permissive(nat, t1, t2);
+ 							affinities[j] += p.eval_fast(type_pair_index, r2);
+ 						}
+ 					}
+diff --git a/src/lib/cache.h b/src/lib/cache.h
+index c4eb019..3702885 100755
+--- a/src/lib/cache.h
++++ b/src/lib/cache.h
+@@ -33,6 +33,7 @@
+ #include <boost/filesystem/operations.hpp>
+ #include <boost/static_assert.hpp>
+ #include "igrid.h"
++#include "vina_field.hpp"
+ #include "grid.h"
+ #include "model.h"
+ #include "file.h"
+@@ -59,6 +60,7 @@ public:
+     void write(const std::string& out_prefix, const szv& atom_types, const std::string& gpf_filename="NULL",
+                const std::string& fld_filename="NULL", const std::string& receptor_filename="NULL");
+ 	void populate(const model& m, const precalculate& p, const szv& atom_types_needed);
++coordipose::Field coordination;
+ private:
+ 	grid_dims m_gd;
+ 	fl m_slope; // does not get (de-)serialized
+diff --git a/src/lib/model.cpp b/src/lib/model.cpp
+index 6421645..70991ef 100755
+--- a/src/lib/model.cpp
++++ b/src/lib/model.cpp
+@@ -406,6 +406,24 @@ bool model::bonded_to_heteroatom(const atom& a) const {
+ 	return false;
+ }
+ 
++bool model::terminal_sulfonamidate(const atom& nitrogen) const {
++    if (nitrogen.ad != AD_TYPE_NA || nitrogen.bonds.size() != 2) return false;
++    const atom* sulfur = nullptr;
++    bool polar_h = false;
++    for (const bond& link : nitrogen.bonds) {
++        const atom& neighbor = get_atom(link.connected_atom_index);
++        if (neighbor.ad == AD_TYPE_HD) polar_h = true;
++        if (neighbor.ad == AD_TYPE_S || neighbor.ad == AD_TYPE_SA) sulfur = &neighbor;
++    }
++    if (!polar_h || !sulfur || sulfur->bonds.size() != 4) return false;
++    sz oxygens = 0;
++    for (const bond& link : sulfur->bonds) {
++        const atom& neighbor = get_atom(link.connected_atom_index);
++        if (neighbor.ad == AD_TYPE_OA && neighbor.bonds.size() == 1) ++oxygens;
++    }
++    return oxygens == 2;
++}
++
+ void model::assign_types() {
+ 	VINA_FOR(i, grid_atoms.size() + atoms.size()) {
+ 		const atom_index ai = sz_to_atom_index(i);
+@@ -426,9 +444,26 @@ void model::assign_types() {
+                 else                        {x = bonded_to_heteroatom(a) ? XS_TYPE_C_P : XS_TYPE_C_H;}
+                 break;
+             }
+-			case EL_TYPE_N    : x = (acceptor && donor_NorO) ? XS_TYPE_N_DA : (acceptor ? XS_TYPE_N_A : (donor_NorO ? XS_TYPE_N_D : XS_TYPE_N_P)); break;
++			case EL_TYPE_N    : x = COORDIPOSE_ANIONIC_DONORS && !ai.in_grid && terminal_sulfonamidate(a) ? XS_TYPE_N_SULF : (acceptor && donor_NorO) ? XS_TYPE_N_DA : (acceptor ? XS_TYPE_N_A : (donor_NorO ? XS_TYPE_N_D : XS_TYPE_N_P)); break;
+ 			case EL_TYPE_O    : x = (acceptor && donor_NorO) ? XS_TYPE_O_DA : (acceptor ? XS_TYPE_O_A : (donor_NorO ? XS_TYPE_O_D : XS_TYPE_O_P)); break;
+-			case EL_TYPE_S    : x = XS_TYPE_S_P; break;
++			case EL_TYPE_B: {
++                // PDBQT lacks formal charges. The preparation layer must verify neutrality.
++                sz aromatic_c = 0, oxygens = 0;
++                for (const bond& neighbor : a.bonds) {
++                    const atom& bonded = get_atom(neighbor.connected_atom_index);
++                    const sz ad = bonded.ad;
++                    aromatic_c += (ad == AD_TYPE_A);
++                    if ((ad == AD_TYPE_O || ad == AD_TYPE_OA) && bonded.bonds.size() == 2) {
++                        for (const bond& substituent : bonded.bonds)
++                            if (get_atom(substituent.connected_atom_index).ad == AD_TYPE_HD) ++oxygens;
++                    }
++                }
++                if (ai.in_grid || a.bonds.size() != 3 || aromatic_c != 1 || oxygens != 2)
++                    throw std::runtime_error("CoordiPose B requires a ligand aryl-B(O)2 center with two explicit hydroxyl hydrogens; boronic esters are unsupported.");
++                x = XS_TYPE_B;
++                break;
++            }
++            case EL_TYPE_S: x = a.ad == AD_TYPE_SA ? XS_TYPE_S_A : XS_TYPE_S_P; break;
+ 			case EL_TYPE_P    : x = XS_TYPE_P_P; break;
+ 			case EL_TYPE_F    : x = XS_TYPE_F_H; break;
+ 			case EL_TYPE_Cl   : x = XS_TYPE_Cl_H; break;
+diff --git a/src/lib/model.h b/src/lib/model.h
+index 46145a4..5c253ea 100755
+--- a/src/lib/model.h
++++ b/src/lib/model.h
+@@ -90,6 +90,7 @@ public:
+ 	std::vector<double> center() const;
+ 	sz find_ligand(sz a) const;
+ 	sz num_atoms() const { return atoms.size(); }
++	const atomv& rigid_atoms() const { return grid_atoms; }
+ 	sz num_movable_atoms() const { return m_num_movable_atoms; }
+ 	sz num_internal_pairs() const;
+ 	sz num_other_pairs() const { return other_pairs.size(); }
+@@ -201,6 +202,7 @@ private:
+ 	bool is_glue_pair(sz i, sz j) const;
+ 
+ 	void assign_bonds(const distance_type_matrix& mobility); // assign bonds based on relative mobility, distance and covalent length
++	bool terminal_sulfonamidate(const atom& nitrogen) const;
+ 	void assign_types();
+ 	void initialize_pairs(const distance_type_matrix& mobility);
+ 	void initialize(const distance_type_matrix& mobility);
+diff --git a/src/lib/non_cache.cpp b/src/lib/non_cache.cpp
+index 53ad843..ffe4b33 100755
+--- a/src/lib/non_cache.cpp
++++ b/src/lib/non_cache.cpp
+@@ -78,8 +78,12 @@ fl non_cache::eval      (const model& m, fl v) const { // clean up
+ 			vec r_ba; r_ba = adjusted_a_coords - b.coords; // FIXME why b-a and not a-b ?
+ 			fl r2 = sqr(r_ba);
+ 			if(r2 < cutoff_sqr) {
+-				sz type_pair_index = get_type_pair_index(atom_type::XS, a, b);
+-				this_e +=  p->eval_fast(type_pair_index, r2);
++				if (coordination.replaces(j, b, t1)) {
++                    this_e += coordination.pair(j, t1, r_ba).energy;
++                    continue;
++                }
++                sz type_pair_index = get_type_pair_index(atom_type::XS, a, b);
++                this_e +=  p->eval_fast(type_pair_index, r2);
+ 			}
+ 		}
+ 		curl(this_e, v);
+@@ -156,7 +160,13 @@ fl non_cache::eval_deriv(      model& m, fl v) const { // clean up
+ 			fl r2 = sqr(r_ba);
+ 			if(r2 < cutoff_sqr) {
+ 				sz type_pair_index = get_type_pair_index(atom_type::XS, a, b);
+-				pr e_dor =  p->eval_deriv(type_pair_index, r2);
++				if (coordination.replaces(j, b, t1)) {
++                    const auto result = coordination.pair(j, t1, r_ba);
++                    this_e += result.energy;
++                    deriv += vec(result.gradient.x, result.gradient.y, result.gradient.z);
++                    continue;
++                }
++                pr e_dor =  p->eval_deriv(type_pair_index, r2);
+ 				this_e += e_dor.first;
+ 				deriv += e_dor.second * r_ba;
+ 			}
+@@ -223,8 +233,12 @@ fl non_cache::eval_intra(model& m, fl v) const { // clean up
+ 			vec r_ba; r_ba = adjusted_a_coords - b.coords; // FIXME why b-a and not a-b ?
+ 			fl r2 = sqr(r_ba);
+ 			if(r2 < cutoff_sqr) {
+-				sz type_pair_index = get_type_pair_index(atom_type::XS, a, b);
+-				this_e +=  p->eval_fast(type_pair_index, r2);
++				if (coordination.replaces(j, b, t1)) {
++                    this_e += coordination.pair(j, t1, r_ba).energy;
++                    continue;
++                }
++                sz type_pair_index = get_type_pair_index(atom_type::XS, a, b);
++                this_e +=  p->eval_fast(type_pair_index, r2);
+ 			}
+ 		}
+ 		curl(this_e, v);
+diff --git a/src/lib/non_cache.h b/src/lib/non_cache.h
+index f2e107b..abb9288 100755
+--- a/src/lib/non_cache.h
++++ b/src/lib/non_cache.h
+@@ -24,6 +24,7 @@
+ #define VINA_NON_CACHE_H
+ 
+ #include "igrid.h"
++#include "vina_field.hpp"
+ #include "szv_grid.h"
+ #include "precalculate.h"
+ 
+@@ -35,6 +36,7 @@ struct non_cache : public igrid {
+ 	virtual fl eval_deriv(      model& m, fl v) const; // needs m.coords, sets m.minus_forces // clean up
+ 	bool within(const model& m, fl margin = 0.0001) const;
+ 	fl slope;
++coordipose::Field coordination;
+ private:
+ 	szv_grid sgrid;
+ 	grid_dims gd;
+diff --git a/src/lib/utils.cpp b/src/lib/utils.cpp
+index c95bcbc..455b4b8 100644
+--- a/src/lib/utils.cpp
++++ b/src/lib/utils.cpp
+@@ -107,10 +107,10 @@ std::string get_file_contents(const std::string& filename) {
+ 
+     if (in) {
+         std::string contents;
+-        in.seekg(0, std::ios::end);
+-        contents.resize(in.tellg());
+-        in.seekg(0, std::ios::beg);
+-        in.read(&contents[0], contents.size());
++        char chunk[8192];
++        while (in.read(chunk, sizeof(chunk)) || in.gcount() > 0)
++            contents.append(chunk, static_cast<size_t>(in.gcount()));
++        if (in.bad() || !in.eof()) throw file_error(filename, true);
+         in.close();
+         return (contents);
+     }
+diff --git a/src/lib/vina.cpp b/src/lib/vina.cpp
+index 150f47f..ff6af21 100644
+--- a/src/lib/vina.cpp
++++ b/src/lib/vina.cpp
+@@ -371,6 +371,7 @@ void Vina::compute_vina_maps(double center_x, double center_y, double center_z,
+ 
+ 	// Compute the Vina grids
+ 	cache grid(gd, slope);
++	grid.coordination.prepare(m_model.rigid_atoms(), m_coord_mode, m_verbosity);
+ 	grid.populate(m_model, precalculated_sf, atom_types);
+ 
+ 	done(m_verbosity, 0);
+@@ -378,6 +379,7 @@ void Vina::compute_vina_maps(double center_x, double center_y, double center_z,
+ 	// create non_cache for scoring with explicit receptor atoms (instead of grids)
+ 	if (!m_no_refine) {
+ 		non_cache nc(m_model, gd, &m_precalculated_sf, slope);
++		nc.coordination = grid.coordination;
+ 		m_non_cache = nc;
+ 	}
+ 
+@@ -671,19 +673,19 @@ void Vina::randomize(const int max_steps) {
+ }
+ 
+ void Vina::show_score(const std::vector<double> energies) {
+-	std::cout << "Estimated Free Energy of Binding   : " << std::fixed << std::setprecision(3) << energies[0] << " (kcal/mol) [=(1)+(2)+(3)-(4)]\n";
+-	std::cout << "(1) Final Intermolecular Energy    : " << std::fixed << std::setprecision(3) << energies[1] + energies[2] << " (kcal/mol)\n";
+-	std::cout << "    Ligand - Receptor              : " << std::fixed << std::setprecision(3) << energies[1] << " (kcal/mol)\n";
+-	std::cout << "    Ligand - Flex side chains      : " << std::fixed << std::setprecision(3) << energies[2] << " (kcal/mol)\n";
+-	std::cout << "(2) Final Total Internal Energy    : " << std::fixed << std::setprecision(3) << energies[3] + energies[4] + energies[5] << " (kcal/mol)\n";
+-	std::cout << "    Ligand                         : " << std::fixed << std::setprecision(3) << energies[5] << " (kcal/mol)\n";
+-	std::cout << "    Flex   - Receptor              : " << std::fixed << std::setprecision(3) << energies[3] << " (kcal/mol)\n";
+-	std::cout << "    Flex   - Flex side chains      : " << std::fixed << std::setprecision(3) << energies[4] << " (kcal/mol)\n";
+-	std::cout << "(3) Torsional Free Energy          : " << std::fixed << std::setprecision(3) << energies[6] << " (kcal/mol)\n";
++	std::cout << "CoordiPose score                   : " << std::fixed << std::setprecision(3) << energies[0] << " (model units) [=(1)+(2)+(3)-(4)]\n";
++	std::cout << "(1) Final Intermolecular Energy    : " << std::fixed << std::setprecision(3) << energies[1] + energies[2] << " (model units)\n";
++	std::cout << "    Ligand - Receptor              : " << std::fixed << std::setprecision(3) << energies[1] << " (model units)\n";
++	std::cout << "    Ligand - Flex side chains      : " << std::fixed << std::setprecision(3) << energies[2] << " (model units)\n";
++	std::cout << "(2) Final Total Internal Energy    : " << std::fixed << std::setprecision(3) << energies[3] + energies[4] + energies[5] << " (model units)\n";
++	std::cout << "    Ligand                         : " << std::fixed << std::setprecision(3) << energies[5] << " (model units)\n";
++	std::cout << "    Flex   - Receptor              : " << std::fixed << std::setprecision(3) << energies[3] << " (model units)\n";
++	std::cout << "    Flex   - Flex side chains      : " << std::fixed << std::setprecision(3) << energies[4] << " (model units)\n";
++	std::cout << "(3) Torsional Free Energy          : " << std::fixed << std::setprecision(3) << energies[6] << " (model units)\n";
+ 	if (m_sf_choice == SF_VINA || m_sf_choice == SF_VINARDO) {
+-		std::cout << "(4) Unbound System's Energy        : " << std::fixed << std::setprecision(3) << energies[7] << " (kcal/mol)\n";
++		std::cout << "(4) Unbound System's Energy        : " << std::fixed << std::setprecision(3) << energies[7] << " (model units)\n";
+ 	} else {
+-		std::cout << "(4) Unbound System's Energy [=(2)] : " << std::fixed << std::setprecision(3) << energies[7] << " (kcal/mol)\n";
++		std::cout << "(4) Unbound System's Energy [=(2)] : " << std::fixed << std::setprecision(3) << energies[7] << " (model units)\n";
+ 	}
+ }
+ 
+@@ -990,8 +992,8 @@ void Vina::global_search(const int exhaustiveness, const int n_poses, const doub
+ 
+ 		if (m_verbosity > 0) {
+ 			std::cout << '\n';
+-			std::cout << "mode |   affinity | dist from best mode\n";
+-			std::cout << "     | (kcal/mol) | rmsd l.b.| rmsd u.b.\n";
++			std::cout << "mode |      score | dist from best mode\n";
++			std::cout << "     | model units| rmsd l.b.| rmsd u.b.\n";
+ 			std::cout << "-----+------------+----------+----------\n";
+ 		}
+ 
+diff --git a/src/lib/vina.h b/src/lib/vina.h
+index 250932c..e5d6eb4 100644
+--- a/src/lib/vina.h
++++ b/src/lib/vina.h
+@@ -94,7 +94,11 @@ public:
+ 			m_cpu = cpu;
+ 		}
+ 
+-		if (sf_name.compare("vina") == 0) {
++		if (sf_name == "coordipose" || sf_name == "coordipose-radial") {
++            m_coord_mode = sf_name == "coordipose" ? coordipose::Mode::directional : coordipose::Mode::radial;
++            m_sf_choice = SF_VINARDO;
++            set_vinardo_weights();
++        } else if (sf_name.compare("vina") == 0) {
+ 			m_sf_choice = SF_VINA;
+ 			set_vina_weights();
+ 		} else if (sf_name.compare("vinardo") == 0) {
+@@ -174,6 +178,7 @@ private:
+ 	int m_seed;
+ 	// others
+ 	int m_verbosity;
++	coordipose::Mode m_coord_mode = coordipose::Mode::disabled;
+ 	bool m_no_refine;
+ 	std::function<void(double)>* m_progress_callback;
+ 
+diff --git a/src/main/main.cpp b/src/main/main.cpp
+index f519550..d2e6b99 100644
+--- a/src/main/main.cpp
++++ b/src/main/main.cpp
+@@ -69,7 +69,7 @@ void check_occurrence(boost::program_options::variables_map& vm, boost::program_
+ int main(int argc, char* argv[]) {
+ 	using namespace boost::program_options;
+ 	const std::string git_version = VERSION;
+-	const std::string version_string = "AutoDock Vina " + git_version;
++	const std::string version_string = std::string("CoordiPose 0.1.1") + (COORDIPOSE_ANIONIC_DONORS ? "-d2" : "-d1") + " (AutoDock Vina " + git_version + ")";
+ 	const std::string error_message = "\n\n\
+ Please report bugs through the Issue Tracker on GitHub \n\
+ (https://github.com/ccsb-scripps/AutoDock-Vina/issues)., so\n\
+@@ -119,7 +119,7 @@ Thank you!\n";
+ 		std::vector<std::string> ligand_names;
+ 		std::vector<std::string> batch_ligand_names;
+ 		std::string maps;
+-		std::string sf_name = "vina";
++		std::string sf_name = "coordipose";
+ 		double center_x;
+ 		double center_y;
+ 		double center_z;
+@@ -181,7 +181,7 @@ Thank you!\n";
+ 			("flex", value<std::string>(&flex_name), "flexible side chains, if any (PDBQT)")
+ 			("ligand", value< std::vector<std::string> >(&ligand_names)->multitoken(), "ligand (PDBQT)")
+ 			("batch", value< std::vector<std::string> >(&batch_ligand_names)->multitoken(), "batch directory or ligands (PDBQT)")
+-			("scoring", value<std::string>(&sf_name)->default_value(sf_name), "scoring function (ad4, vina or vinardo)")
++			("scoring", value<std::string>(&sf_name)->default_value(sf_name), "scoring function (coordipose or coordipose-radial)")
+ 		;
+ 		//options_description search_area("Search area (required, except with --score_only)");
+ 		options_description search_area("Search space (required)");
+@@ -240,7 +240,7 @@ Thank you!\n";
+ 			("max_evals", value<int>(&max_evals)->default_value(0), "number of evaluations in each MC run (if zero, which is the default, the number of MC steps is based on heuristics)")
+ 			("num_modes", value<int>(&num_modes)->default_value(9), "maximum number of binding modes to generate")
+ 			("min_rmsd", value<double>(&min_rmsd)->default_value(1.0), "minimum RMSD between output poses")
+-			("energy_range", value<double>(&energy_range)->default_value(3.0), "maximum energy difference between the best binding mode and the worst one displayed (kcal/mol)")
++			("energy_range", value<double>(&energy_range)->default_value(3.0), "maximum score difference between the best mode and the worst one displayed (model units)")
+ 			("spacing", value<double>(&grid_spacing)->default_value(0.375), "grid spacing (Angstrom)")
+ 			("verbosity", value<int>(&verbosity)->default_value(1), "verbosity (0=no output, 1=normal, 2=verbose)")
+ 		;
+@@ -305,12 +305,17 @@ Thank you!\n";
+ 			std::cout << cite_message << '\n';
+ 		}
+ 
+-		if (vm.count("receptor") && vm.count("maps")) {
++		const bool coord_mode = sf_name == "coordipose" || sf_name == "coordipose-radial";
++        if (!coord_mode || vm.count("maps") || vm.count("write_maps") || vm.count("flex")) {
++            std::cerr << "CoordiPose requires coordipose or coordipose-radial, a rigid receptor, and internally generated maps.\n";
++            return EXIT_FAILURE;
++        }
++        if (vm.count("receptor") && vm.count("maps")) {
+ 			std::cerr << "ERROR: Cannot specify both receptor and affinity maps at the same time, --flex argument is allowed with receptor or maps.\n";
+ 			exit(EXIT_FAILURE);
+ 		}
+ 
+-		if (sf_name.compare("vina") == 0 || sf_name.compare("vinardo") == 0) {
++		if (sf_name.compare("vina") == 0 || (coord_mode || sf_name.compare("vinardo") == 0)) {
+ 			if (!vm.count("receptor") && !vm.count("maps")) {
+ 				std::cerr << desc_simple << "ERROR: The receptor or affinity maps must be specified.\n";
+ 				exit(EXIT_FAILURE);
+@@ -402,7 +407,7 @@ Thank you!\n";
+ 		if (sf_name.compare("vina") == 0) {
+ 			v.set_vina_weights(weight_gauss1, weight_gauss2, weight_repulsion,
+ 							   weight_hydrophobic, weight_hydrogen, weight_glue, weight_rot);
+-		} else if (sf_name.compare("vinardo") == 0) {
++		} else if ((coord_mode || sf_name.compare("vinardo") == 0)) {
+ 			v.set_vinardo_weights(weight_vinardo_gauss1, weight_vinardo_repulsion,
+ 								  weight_vinardo_hydrophobic, weight_vinardo_hydrogen, weight_glue, weight_rot);
+ 		} else {
+@@ -418,7 +423,7 @@ Thank you!\n";
+ 		if (vm.count("ligand")) {
+ 			v.set_ligand_from_file(ligand_names);
+ 
+-			if (sf_name.compare("vina") == 0 || sf_name.compare("vinardo") == 0) {
++			if (sf_name.compare("vina") == 0 || (coord_mode || sf_name.compare("vinardo") == 0)) {
+ 				if (vm.count("maps")) {
+ 					v.load_maps(maps);
+ 				} else {
+@@ -457,7 +462,7 @@ Thank you!\n";
+ 				v.write_poses(out_name, num_modes, energy_range);
+ 			}
+ 		} else if (vm.count("batch")) {
+-			if (sf_name.compare("vina") == 0 || sf_name.compare("vinardo") == 0) {
++			if (sf_name.compare("vina") == 0 || (coord_mode || sf_name.compare("vinardo") == 0)) {
+ 				if (vm.count("maps")) {
+ 					v.load_maps(maps);
+ 				} else {

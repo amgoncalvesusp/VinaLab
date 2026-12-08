@@ -233,6 +233,7 @@ class DockingHelperTests(unittest.TestCase):
             with (
                 mock.patch("sys.executable", str(root / "VinaLab.exe")),
                 mock.patch("sys.platform", "win32"),
+                mock.patch("core.native_tools.shutil.which", return_value=None),
                 mock.patch("core.native_tools.native_tool_missing_dlls", return_value=()),
             ):
                 found = find_smina_executable()

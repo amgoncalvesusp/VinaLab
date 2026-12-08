@@ -71,6 +71,7 @@ class HelpPanel(QDockWidget):
         if self.tab_key == "tab_prepare_protein":
             return common + [
                 ("help_prepare_title", "help_prepare", None),
+                ("pp_ph_experimental", "help_prepare_ph", None),
                 ("receptor_label", "help_pdbqt", None),
             ]
         if self.tab_key == "tab_docking":

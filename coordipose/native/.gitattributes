@@ -1,0 +1,4 @@
+# These source bytes are authenticated in artifact_provenance.json.
+vina-1.2.7.patch -text
+coordination.hpp -text whitespace=cr-at-eol,blank-at-eol,blank-at-eof,space-before-tab
+vina_field.hpp -text whitespace=cr-at-eol,blank-at-eol,blank-at-eof,space-before-tab

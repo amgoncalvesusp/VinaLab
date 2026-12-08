@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0 - 2026-12-07
+
+- Bundle directional and radial CoordiPose D2 docking for rigid receptors on Windows and Linux, including receptor-site diagnostics in the results table and exports.
+- Support neutral trigonal arylboronic acid ligands during conversion and pose export.
+- Add pH-dependent protein protonation through a separate PDB2PQR/PROPKA companion.
+
 ## 1.1.2 - 2026-10-19
 
 - Retry failed Meeko ligand preparation automatically with Open Babel, retaining engine diagnostics and chemistry validation.
