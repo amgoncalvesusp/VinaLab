@@ -52,7 +52,7 @@ def main() -> int:
         raise SystemExit(f"Sistema operacional não suportado para empacotamento: {platform.system()}")
 
     checksum_path = output_dir / f"SHA256SUMS-{system}.txt"
-    checksum_path.write_text("\n".join(checksum_lines(artifacts)) + "\n", encoding="ascii")
+    checksum_path.write_bytes(("\n".join(checksum_lines(artifacts)) + "\n").encode("ascii"))
     return 0
 
 

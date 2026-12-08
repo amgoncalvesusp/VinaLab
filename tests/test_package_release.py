@@ -1,17 +1,40 @@
 # -*- coding: utf-8 -*-
 """Unit tests for release artifact packaging helpers."""
 
+import hashlib
 from pathlib import Path
+import shutil
+import subprocess
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
-from scripts.package_release import package_unix, package_windows, prepare_linux_deb_tree
+from scripts.package_release import main, package_unix, package_windows, prepare_linux_deb_tree
 
 
 class PackageReleaseTests(unittest.TestCase):
     """Cover installer layout without requiring platform-specific build tools."""
+
+    def test_windows_manifest_can_be_verified_on_linux(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            (root / "VinaLab.exe").touch()
+            args = ["package_release.py", "--dist-dir", tmpdir, "--output-dir", tmpdir]
+            with patch("platform.system", return_value="Windows"), patch("sys.argv", args):
+                self.assertEqual(main(), 0)
+
+            artifacts = sorted(root.glob("*.zip"))
+            self.assertEqual(len(artifacts), 2)
+            manifest = root / "SHA256SUMS-windows.txt"
+            expected = [
+                f"{hashlib.sha256(p.read_bytes()).hexdigest().upper()}  {p.name}\n".encode("ascii")
+                for p in artifacts
+            ]
+            self.assertCountEqual(manifest.read_bytes().splitlines(keepends=True), expected)
+            if verifier := shutil.which("sha256sum"):
+                subprocess.run([verifier, "-c", manifest.name], cwd=root, check=True)
 
     def test_windows_pyinstaller_spec_has_no_gnina_bundle(self) -> None:
         """Windows PyInstaller builds should not include GNINA or libtorch DLLs."""
